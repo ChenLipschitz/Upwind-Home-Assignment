@@ -1,0 +1,5 @@
+{
+  "scriptId": "PASTE_YOUR_SCRIPT_ID",
+  "rootDir": "addon",
+  "filePushOrder": ["addon/Parse.js", "addon/Features.js", "addon/Scoring.js"]
+}

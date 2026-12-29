@@ -1,0 +1,53 @@
+{
+  "timeZone": "Etc/UTC",
+  "runtimeVersion": "V8",
+  "exceptionLogging": "STACKDRIVER",
+  "oauthScopes": [
+    "https://www.googleapis.com/auth/gmail.addons.execute",
+    "https://www.googleapis.com/auth/gmail.addons.current.message.readonly",
+    "https://www.googleapis.com/auth/script.external_request"
+  ],
+  "urlFetchWhitelist": [
+    "https://safebrowsing.googleapis.com/",
+    "https://urlhaus-api.abuse.ch/",
+    "https://pubapi.registry.google/rdap/",
+    "https://rdap.centralnic.com/icu/",
+    "https://rdap.centralnic.com/xyz/",
+    "https://rdap.gmoregistry.net/rdap/",
+    "https://rdap.identitydigital.services/rdap/",
+    "https://rdap.nic.fr/",
+    "https://rdap.nominet.uk/uk/",
+    "https://rdap.publicinterestregistry.org/rdap/",
+    "https://rdap.radix.host/rdap/",
+    "https://rdap.registry.click/rdap/",
+    "https://rdap.sidn.nl/",
+    "https://rdap.verisign.com/com/v1/",
+    "https://rdap.verisign.com/net/v1/",
+    "https://rdap.zdnsgtld.com/top/",
+    "https://tld-rdap.verisign.com/cc/v1/"
+  ],
+  "addOns": {
+    "common": {
+      "name": "Malicious Email Scorer",
+      "logoUrl": "https://www.gstatic.com/images/icons/material/system/2x/security_black_48dp.png",
+      "homepageTrigger": {
+        "runFunction": "onHomepage"
+      },
+      "openLinkUrlPrefixes": [
+        "https://script.google.com/macros/s/"
+      ]
+    },
+    "gmail": {
+      "contextualTriggers": [
+        {
+          "unconditional": {},
+          "onTriggerFunction": "onGmailMessageOpen"
+        }
+      ]
+    }
+  },
+  "webapp": {
+    "executeAs": "USER_ACCESSING",
+    "access": "ANYONE"
+  }
+}

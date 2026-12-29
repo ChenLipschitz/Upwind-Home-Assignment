@@ -1,0 +1,4 @@
+node_modules/
+.claude/
+.clasp.json
+.clasprc.json
