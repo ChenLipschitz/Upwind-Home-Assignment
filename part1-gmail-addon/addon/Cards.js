@@ -27,9 +27,9 @@ function button_(text, fn, params) {
 function buildAnalysisCard(a) {
   var r = a.result;
   var style = VERDICT_STYLE[r.verdict];
-  var stage = r.stage === 'deep'
-    ? 'Deep scan · rules + threat intel + on-device models'
-    : 'Instant scan · rules + threat intel';
+  var stage = r.modelsEvaluated
+    ? 'Rules + threat intel + ML models'
+    : 'Rules + threat intel (ML models unavailable)';
   var card = CardService.newCardBuilder().setName('analysis').setHeader(
     CardService.newCardHeader().setTitle(style.icon + ' ' + style.title + ' — ' + r.score + '/100').setSubtitle(stage)
   );
@@ -64,22 +64,6 @@ function buildAnalysisCard(a) {
     });
     card.addSection(good);
   }
-
-  var scan = CardService.newCardSection();
-  if (a.scanUrl) {
-    scan.addWidget(CardService.newTextParagraph().setText(r.stage === 'deep'
-      ? 'On-device models already ran for this email.'
-      : 'Run two small ML models <b>in your browser</b> on this email\'s links and wording. The email text is not sent to any server.'));
-    scan.addWidget(CardService.newButtonSet()
-      .addButton(CardService.newTextButton().setText(r.stage === 'deep' ? 'Re-run deep scan' : 'Deep scan on this device')
-        .setTextButtonStyle(CardService.TextButtonStyle.FILLED)
-        .setOpenLink(CardService.newOpenLink().setUrl(a.scanUrl)
-          .setOpenAs(CardService.OpenAs.OVERLAY).setOnClose(CardService.OnClose.RELOAD)))
-      .addButton(button_('Refresh score', 'onRefresh')));
-  } else {
-    scan.addWidget(CardService.newTextParagraph().setText('Deep scan is not configured (SCAN_WEB_APP_URL).'));
-  }
-  card.addSection(scan);
 
   var actions = CardService.newCardSection().setHeader('Your controls');
   if (from) {
@@ -136,7 +120,7 @@ function buildHistoryCard(history) {
   history.forEach(function (h) {
     var style = VERDICT_STYLE[h.verdict] || VERDICT_STYLE.SAFE;
     s.addWidget(CardService.newDecoratedText()
-      .setTopLabel(Utilities.formatDate(new Date(h.at), Session.getScriptTimeZone(), 'yyyy-MM-dd HH:mm') + ' · ' + h.stage)
+      .setTopLabel(Utilities.formatDate(new Date(h.at), Session.getScriptTimeZone(), 'yyyy-MM-dd HH:mm') + (h.models === false ? ' · no ML' : ''))
       .setText(style.icon + ' ' + h.score + ' — ' + esc_(h.from, 80)).setWrapText(true));
   });
   card.addSection(s);

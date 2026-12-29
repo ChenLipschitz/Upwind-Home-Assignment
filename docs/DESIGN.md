@@ -1,6 +1,8 @@
 # Part 1 — Gmail Add-on: Malicious Email Scorer — Design
 
-> Status: implemented. §14 lists what changed during implementation and why.
+> Status: implemented. **The models now run on every email via a model service (§15)**. §2–§3
+> describe the original click-to-scan, in-browser design, kept for the reasoning. §14–§15 list what
+> changed and why.
 > Audience: software engineers who aren't security specialists.
 
 ## 1. Goal
@@ -324,3 +326,46 @@ Node.
   import map. Load takes 0.3 s when cached, and inference about 20 ms per input. Scores match the
   Python reference.
 - **Inside Gmail (HtmlService sandbox, overlay close and reload):** to verify on a real deployment.
+
+## 15. Change: models run on every email (Cloud Run model service)
+
+**Requirement change:** the classifiers must run automatically on every opened email, not as a
+user-triggered "deep scan".
+
+**Why this rules out the browser:** a card-based add-on has no client-side JavaScript (§2). The only
+ways to run our code in the user's browser are a window the user opens (click per email) or a Chrome
+extension (a separate product, desktop-only, and it still needs a server to get results into the
+card). So automatic scoring means server-side inference.
+
+**What we built:** `model-service/`, a ~120-line Node server using the same Transformers.js and the
+same ONNX files, on Cloud Run.
+
+| Aspect | Decision |
+|---|---|
+| Call path | The add-on adds one `POST /score` request to the same `UrlFetchApp.fetchAll` batch as the threat-intel lookups, so the models add no serial latency |
+| Auth | Shared secret in the `X-Service-Key` header (constant-time compare). It lives in Secret Manager and in the gitignored `addon/Secrets.js`. Cloud Run's own IAM auth would need OIDC tokens from Apps Script, which means an extra OAuth scope and re-consent |
+| Data minimization | Only the links (≤ 20) and the first 2,000 characters of subject and body. Bodies are never logged (only counts and latency). Results are cached per message in the *user's* cache |
+| Input hardening | 64 KB body limit, http(s) URLs only, ≤ 2,048 characters each, JSON validation. 401 / 400 / 413 responses |
+| Supply chain | `npm ci` with a lockfile. The image downloads the models and fails the build unless they match the committed `models.sha256` |
+| Cost | `--min-instances 0 --max-instances 2`, 1 vCPU / 1 GiB. About 0.2 s per email, far inside Cloud Run's free tier |
+| Failure mode | Service down, cold start too slow, or a bad response → model features are "not evaluated". The card says "ML models unavailable", and rules + intel still produce a score |
+
+**Hosting attempts.** A Hugging Face Docker Space needs a paid plan now (HTTP 402), so we used Cloud
+Run.
+
+**Removed:** the deep-scan overlay page (`scan.html`), its web-app deployment, and the dev harness.
+
+**Why the overlay was also fragile:** a web app that runs as the signed-in user fails for a
+*secondary* Google account in a multi-login browser (`/macros/u/1/…` → "unable to open the file").
+That would have broken the deep scan for many reviewers.
+
+**Golden tests** now assert two verdicts per email: with models, and with the model service down.
+
+## 16. Found in real Gmail testing
+
+| Issue | Impact | Fix |
+|---|---|---|
+| bert-small's tokenizer config leaves `model_max_length` unset (~1e30), so the pipeline never truncated. Hebrew text: 2,000 chars → 982 tokens > 512 positions → ONNX error | Every long non-English email showed "ML models unavailable" | The service tokenizes with `max_length = model.config.max_position_embeddings` (512 text / 64 URL). Regression test with long Hebrew text |
+| On that error, Transformers.js `console.error`ed the input tensors to Cloud Run logs | Token ids (reversible to email text) in logs, breaking the "no content in logs" rule | `console.error` filtered down to short strings. Old entries expire with the log retention |
+| Display names arrive MIME-encoded (`=?UTF-8?B?…?=`) | Garbled "From" line, and "PayPal" hidden in base64 would bypass the display-name impersonation check | RFC 2047 decoding (B and Q, UTF-8 by hand since Apps Script has no TextDecoder) before any check, with tests |
+| Image 645 MB compressed (onnxruntime ships a 272 MB CUDA provider plus Windows/macOS/ARM builds) | Over Artifact Registry's 0.5 GB free tier | Stripped in the Dockerfile → 324 MB. A cleanup policy keeps only the newest image |

@@ -37,9 +37,64 @@ var Parse = (function () {
     return headers.filter(function (h) { return h.name === name; }).map(function (h) { return h.value; });
   }
 
+  var B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+
+  function base64Bytes(s) {
+    var bytes = [];
+    var buf = 0;
+    var bits = 0;
+    s.replace(/[^A-Za-z0-9+/]/g, '').split('').forEach(function (c) {
+      buf = (buf << 6) | B64.indexOf(c);
+      bits += 6;
+      if (bits >= 8) {
+        bits -= 8;
+        bytes.push((buf >> bits) & 0xff);
+      }
+    });
+    return bytes;
+  }
+
+  // Apps Script has no TextDecoder, so decode UTF-8 by hand (invalid sequences → U+FFFD).
+  function utf8(bytes) {
+    var out = '';
+    for (var i = 0; i < bytes.length; i++) {
+      var b = bytes[i];
+      var n = b >= 0xf0 ? 3 : b >= 0xe0 ? 2 : b >= 0xc0 ? 1 : 0;
+      if (b >= 0x80 && n === 0) { out += '�'; continue; }
+      var cp = n ? b & (0x3f >> n) : b;
+      for (var k = 0; k < n; k++) cp = (cp << 6) | ((bytes[++i] || 0) & 0x3f);
+      out += String.fromCodePoint(cp > 0x10ffff ? 0xfffd : cp);
+    }
+    return out;
+  }
+
+  function latin1(bytes) {
+    return bytes.map(function (b) { return String.fromCharCode(b); }).join('');
+  }
+
+  /**
+   * RFC 2047 encoded words: =?UTF-8?B?15fXnyDXnNeZ16TXqdeZ16U=?= → "חן ליפשיץ".
+   * Must run before any name check: otherwise "PayPal" could hide inside base64.
+   */
+  function decodeMimeWords(s) {
+    return String(s || '')
+      .replace(/(\?=)\s+(=\?)/g, '$1$2') // whitespace between encoded words is dropped
+      .replace(/=\?([^?]+)\?([bq])\?([^?]*)\?=/gi, function (all, charset, enc, text) {
+        var bytes = enc.toLowerCase() === 'b'
+          ? base64Bytes(text)
+          : latin1Bytes(text.replace(/_/g, ' ').replace(/=([0-9a-f]{2})/gi, function (m, h) { return String.fromCharCode(parseInt(h, 16)); }));
+        return /^utf-?8$/i.test(charset) ? utf8(bytes) : latin1(bytes);
+      });
+  }
+
+  function latin1Bytes(s) {
+    return s.split('').map(function (c) { return c.charCodeAt(0) & 0xff; });
+  }
+
   /** `"Name" <a@b.com>` / `a@b.com` / `Name <a@b.com>` → {name, address, domain}. */
   function parseAddress(value) {
     if (!value) return null;
+    value = decodeMimeWords(value);
     var m = value.match(/^\s*(?:"?([^"<]*?)"?\s*)?<([^>]+)>/);
     var name = '';
     var address = value.trim();
@@ -164,6 +219,7 @@ var Parse = (function () {
     parseHeaders: parseHeaders,
     headerValues: headerValues,
     parseAddress: parseAddress,
+    decodeMimeWords: decodeMimeWords,
     parseAuthResults: parseAuthResults,
     hostOf: hostOf,
     isIpHost: isIpHost,

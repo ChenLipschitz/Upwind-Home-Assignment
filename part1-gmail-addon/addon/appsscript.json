@@ -8,6 +8,7 @@
     "https://www.googleapis.com/auth/script.external_request"
   ],
   "urlFetchWhitelist": [
+    "https://email-scorer-models-1006058827877.us-central1.run.app/",
     "https://safebrowsing.googleapis.com/",
     "https://urlhaus-api.abuse.ch/",
     "https://pubapi.registry.google/rdap/",
@@ -32,10 +33,7 @@
       "logoUrl": "https://www.gstatic.com/images/icons/material/system/2x/security_black_48dp.png",
       "homepageTrigger": {
         "runFunction": "onHomepage"
-      },
-      "openLinkUrlPrefixes": [
-        "https://script.google.com/macros/s/"
-      ]
+      }
     },
     "gmail": {
       "contextualTriggers": [
@@ -45,9 +43,5 @@
         }
       ]
     }
-  },
-  "webapp": {
-    "executeAs": "USER_ACCESSING",
-    "access": "ANYONE"
   }
 }

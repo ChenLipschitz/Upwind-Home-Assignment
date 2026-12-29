@@ -3,8 +3,7 @@
   "private": true,
   "description": "Gmail add-on that scores opened emails for maliciousness (Upwind home assignment, part 1)",
   "scripts": {
-    "test": "node --test test/*.test.js",
-    "dev": "node dev/server.mjs"
+    "test": "node --test test/*.test.js"
   },
   "engines": {
     "node": ">=20"

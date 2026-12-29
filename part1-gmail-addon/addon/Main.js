@@ -17,9 +17,9 @@ function analyzeMessage_(e) {
   var settings = getSettings();
 
   var ctx = { senderSeenBefore: wasSenderSeen(email.from && email.from.address, email.messageId) };
-  var intel = lookupIntel(Features.scanUrls(email.links, INTEL_MAX_URLS), domainsForAgeCheck(email));
+  var signals = lookupSignals(email);
   var features = {};
-  [Features.ruleFeatures(email, ctx), Features.intelFeatures(intel), Features.modelFeatures(getModelScores(email.messageId))]
+  [Features.ruleFeatures(email, ctx), Features.intelFeatures(signals), Features.modelFeatures(signals.models)]
     .forEach(function (group) { Object.keys(group).forEach(function (k) { features[k] = group[k]; }); });
 
   var list = matchLists(email.from, settings);
@@ -30,7 +30,6 @@ function analyzeMessage_(e) {
     result: result,
     list: list,
     priorFlags: priorFlagsForDomain(email.from, email.messageId),
-    scanUrl: createScanSession(email),
   };
 }
 
@@ -49,10 +48,6 @@ function refreshedCard_(e, message) {
   var response = CardService.newActionResponseBuilder().setNavigation(CardService.newNavigation().updateCard(card));
   if (message) response.setNotification(notify_(message));
   return response.build();
-}
-
-function onRefresh(e) {
-  return refreshedCard_(e);
 }
 
 function onAddToList(e) {

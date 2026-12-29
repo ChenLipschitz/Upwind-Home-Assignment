@@ -4,23 +4,23 @@ const Features = require('../addon/Features.js');
 const Scoring = require('../addon/Scoring.js');
 const fixtures = require('./fixtures/emails.js');
 
-function run(fx, { deep, intel, listStatus } = {}) {
+function run(fx, { models = true, intel, listStatus } = {}) {
   const features = Object.assign(
     Features.ruleFeatures(fx.email, { senderSeenBefore: fx.seen }),
     Features.intelFeatures(intel || { reputation: { checked: true, hits: [] }, domainAges: { checked: true, ages: {} } }),
-    Features.modelFeatures(deep ? fx.models : null)
+    Features.modelFeatures(models ? fx.models : null)
   );
   return Scoring.scoreEmail(features, { listStatus, sensitivity: 'normal' });
 }
 
 for (const [name, fx] of Object.entries(fixtures)) {
-  test(`golden: ${name} → instant ${fx.expected.instant}, deep ${fx.expected.deep}`, () => {
-    const instant = run(fx);
-    const deep = run(fx, { deep: true });
-    assert.equal(instant.verdict, fx.expected.instant, `instant score ${instant.score}: ${JSON.stringify(instant.reasons.map((r) => r.id))}`);
-    assert.equal(deep.verdict, fx.expected.deep, `deep score ${deep.score}: ${JSON.stringify(deep.reasons.map((r) => r.id))}`);
-    assert.equal(instant.stage, 'instant');
-    assert.equal(deep.stage, 'deep');
+  test(`golden: ${name} → ${fx.expected.withModels} (models down: ${fx.expected.modelsDown})`, () => {
+    const full = run(fx);
+    const degraded = run(fx, { models: false });
+    assert.equal(full.verdict, fx.expected.withModels, `score ${full.score}: ${JSON.stringify(full.reasons.map((r) => r.id))}`);
+    assert.equal(degraded.verdict, fx.expected.modelsDown, `models-down score ${degraded.score}: ${JSON.stringify(degraded.reasons.map((r) => r.id))}`);
+    assert.equal(full.modelsEvaluated, true);
+    assert.equal(degraded.modelsEvaluated, false);
   });
 }
 
@@ -56,14 +56,14 @@ test('user lists override the score', () => {
 });
 
 test('missing signals are reported as not evaluated, not as passed', () => {
-  const r = run(fixtures.teamLunch, { intel: {} });
+  const r = run(fixtures.teamLunch, { intel: {}, models: false });
   const ids = r.notEvaluated.map((n) => n.id);
   assert.ok(ids.includes('threat_intel') && ids.includes('new_domain') && ids.includes('text_model'));
   assert.ok(!r.contributions.some((c) => c.id === 'threat_intel'));
 });
 
 test('reasons are ordered by contribution and carry evidence', () => {
-  const r = run(fixtures.paypalLookalike);
+  const r = run(fixtures.paypalLookalike, { models: false });
   assert.equal(r.reasons[0].id, 'lookalike_sender');
   assert.match(r.reasons[0].evidence, /paypa1\.com.*PayPal/);
   for (let i = 1; i < r.reasons.length; i++) assert.ok(r.reasons[i - 1].contribution >= r.reasons[i].contribution);

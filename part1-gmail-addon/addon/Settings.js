@@ -95,7 +95,7 @@ function recordScan(email, result) {
     writeJson_('seen', seen);
   }
   var history = readJson_('history', []).filter(function (h) { return h.id !== email.messageId; });
-  history.unshift({ id: email.messageId, from: address, score: result.score, verdict: result.verdict, stage: result.stage, at: Date.now() });
+  history.unshift({ id: email.messageId, from: address, score: result.score, verdict: result.verdict, models: result.modelsEvaluated, at: Date.now() });
   writeJson_('history', history.slice(0, HISTORY_MAX));
 }
 

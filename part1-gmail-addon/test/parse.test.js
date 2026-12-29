@@ -55,3 +55,12 @@ test('extractLinks pairs href with visible text and adds bare plain-text URLs', 
     { href: 'https://bit.ly/abc', text: '', host: 'bit.ly' },
   ]);
 });
+
+test('RFC 2047 encoded display names are decoded before any check', () => {
+  assert.deepEqual(Parse.parseAddress('=?UTF-8?B?15fXnyDXnNeZ16TXqdeZ16U=?= <chenlipy@gmail.com>'),
+    { name: 'חן ליפשיץ', address: 'chenlipy@gmail.com', domain: 'gmail.com' });
+  assert.equal(Parse.decodeMimeWords('=?utf-8?q?PayPal_Support?='), 'PayPal Support');
+  assert.equal(Parse.decodeMimeWords('=?UTF-8?B?UGF5?= =?UTF-8?B?UGFs?= Team'), 'PayPal Team');
+  assert.equal(Parse.decodeMimeWords('=?ISO-8859-1?Q?Caf=E9?='), 'Café');
+  assert.equal(Parse.decodeMimeWords('plain name'), 'plain name');
+});

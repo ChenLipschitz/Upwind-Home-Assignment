@@ -1,0 +1,4 @@
+node_modules/
+test.mjs
+.gcloudignore
+cleanup-policy.json

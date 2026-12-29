@@ -362,15 +362,15 @@ var Features = (function (Parse) {
   }
 
   /**
-   * Model features from the in-browser deep scan. scores = { urls: [{url, p}], text: p }.
+   * Model features from the model service. scores = { urls: [{url, p}], text: p }.
    * Links on known mail/SaaS infrastructure are skipped: the URL model is not
    * calibrated on them (e.g. tracking redirects score ~1.0).
    */
   function modelFeatures(scores) {
     if (!scores) {
       return {
-        url_model: feature(null, 'Run "Deep scan" to check links with the on-device model'),
-        text_model: feature(null, 'Run "Deep scan" to check the wording with the on-device model'),
+        url_model: feature(null, 'ML model service unavailable'),
+        text_model: feature(null, 'ML model service unavailable'),
       };
     }
     var top = null;
@@ -380,15 +380,15 @@ var Features = (function (Parse) {
     });
     return {
       url_model: top
-        ? feature(top.p, 'On-device URL model: ' + Math.round(top.p * 100) + '% phishing-like (' + Parse.hostOf(top.url) + ')')
+        ? feature(top.p, 'URL model: ' + Math.round(top.p * 100) + '% phishing-like (' + Parse.hostOf(top.url) + ')')
         : feature(0, ''),
       text_model: typeof scores.text === 'number'
-        ? feature(scores.text, 'On-device text model: wording is ' + Math.round(scores.text * 100) + '% phishing-like')
+        ? feature(scores.text, 'Text model: wording is ' + Math.round(scores.text * 100) + '% phishing-like')
         : feature(null, ''),
     };
   }
 
-  /** URLs worth sending to the deep scan / reputation APIs (deduplicated, capped). */
+  /** URLs worth sending to the model service / reputation APIs (deduplicated, capped). */
   function scanUrls(links, max) {
     var urls = [];
     links.forEach(function (l) {

@@ -118,3 +118,9 @@ test('intel features', () => {
   assert.match(f.new_domain.evidence, /new\.top.*4 days/);
   assert.equal(Features.intelFeatures({}).threat_intel.value, null);
 });
+
+test('display-name impersonation still fires when the name is MIME-encoded', () => {
+  const Parse = require('../addon/Parse.js');
+  const from = Parse.parseAddress('=?UTF-8?B?UGF5UGFsIFN1cHBvcnQ=?= <help@gmail.com>');
+  assert.equal(rules({ from }).display_name_impersonation.value, 0.8);
+});

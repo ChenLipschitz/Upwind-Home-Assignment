@@ -1,5 +1,5 @@
 // Normalized email objects, the same shape Extract.js produces in Apps Script.
-// `models` simulates the deep-scan output (urls: [{url, p}], text: p) using values the
+// `models` simulates the model-service output (urls: [{url, p}], text: p) using values the
 // real models produce for similar inputs (see scripts/prepare_models.py output).
 
 const base = {
@@ -20,7 +20,7 @@ function link(href, text) {
 
 module.exports = {
   newsletter: {
-    expected: { instant: 'SAFE', deep: 'SAFE' },
+    expected: { withModels: 'SAFE', modelsDown: 'SAFE' },
     seen: true,
     email: {
       ...base,
@@ -38,7 +38,7 @@ module.exports = {
 
   githubReset: {
     // Legit transactional mail that *reads* like phishing: the text model says 0.92.
-    expected: { instant: 'SAFE', deep: 'SAFE' },
+    expected: { withModels: 'SAFE', modelsDown: 'SAFE' },
     seen: false,
     email: {
       ...base,
@@ -51,7 +51,7 @@ module.exports = {
   },
 
   paypalLookalike: {
-    expected: { instant: 'MALICIOUS', deep: 'MALICIOUS' },
+    expected: { withModels: 'MALICIOUS', modelsDown: 'MALICIOUS' },
     seen: false,
     email: {
       ...base,
@@ -66,8 +66,8 @@ module.exports = {
 
   becFreemail: {
     // CEO-fraud: no links, no attachments, authenticated gmail.com sender.
-    // Rules alone can only reach "Suspicious"; the text model tips it over.
-    expected: { instant: 'SUSPICIOUS', deep: 'MALICIOUS' },
+    // Without the models, rules can only reach "Suspicious"; the text model tips it over.
+    expected: { withModels: 'MALICIOUS', modelsDown: 'SUSPICIOUS' },
     seen: false,
     email: {
       ...base,
@@ -80,7 +80,7 @@ module.exports = {
   },
 
   macroInvoice: {
-    expected: { instant: 'MALICIOUS', deep: 'MALICIOUS' },
+    expected: { withModels: 'MALICIOUS', modelsDown: 'MALICIOUS' },
     seen: false,
     email: {
       ...base,
@@ -94,7 +94,7 @@ module.exports = {
   },
 
   teamLunch: {
-    expected: { instant: 'SAFE', deep: 'SAFE' },
+    expected: { withModels: 'SAFE', modelsDown: 'SAFE' },
     seen: true,
     email: {
       ...base,

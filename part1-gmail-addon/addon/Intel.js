@@ -1,5 +1,5 @@
 /**
- * External threat intelligence: Google Safe Browsing v4, URLhaus, RDAP domain age.
+ * External lookups: Google Safe Browsing v4, URLhaus, RDAP domain age, ML model service.
  *
  * Rules for this file:
  *  - We never request a URL from the email itself; we only send it to reputation APIs.
@@ -39,32 +39,41 @@ var INTEL_MAX_URLS = 20;
 var INTEL_MAX_DOMAINS = 5;
 var INTEL_CACHE_SECONDS = 6 * 60 * 60;
 
-/** @return {{reputation: {checked, hits}, domainAges: {checked, ages}}} */
-function lookupIntel(urls, domains) {
-  urls = urls.slice(0, INTEL_MAX_URLS);
-  domains = domains.slice(0, INTEL_MAX_DOMAINS);
-  var props = PropertiesService.getScriptProperties();
-  var cache = CacheService.getScriptCache();
+/**
+ * All external lookups for one email, in a single parallel UrlFetchApp.fetchAll batch:
+ * reputation (Safe Browsing, URLhaus), domain age (RDAP) and the ML model service.
+ * @return {{reputation: {checked, hits}, domainAges: {checked, ages}, models: object|null}}
+ */
+function lookupSignals(email) {
+  var urls = Features.scanUrls(email.links, INTEL_MAX_URLS);
+  var domains = domainsForAgeCheck(email).slice(0, INTEL_MAX_DOMAINS);
+  var scriptCache = CacheService.getScriptCache();
 
   var jobs = [];
-  var sbKey = props.getProperty('SAFE_BROWSING_API_KEY');
+  var sbKey = getConfig('SAFE_BROWSING_API_KEY');
   if (sbKey && urls.length) jobs.push(safeBrowsingJob_(urls, sbKey));
-  var uhKey = props.getProperty('URLHAUS_AUTH_KEY');
+  var uhKey = getConfig('URLHAUS_AUTH_KEY');
   if (uhKey) urls.forEach(function (u) { jobs.push(urlhausJob_(u, uhKey)); });
   domains.forEach(function (d) {
     var job = rdapJob_(d);
     if (job) jobs.push(job);
   });
+  jobs.forEach(function (j) { j.cache = scriptCache; });
+  var models = modelJob_(email, urls);
+  if (models) jobs.push(models);
 
   // Serve from cache where we can; only fetch the rest.
-  var keys = jobs.map(function (j) { return j.cacheKey; });
-  var cached = keys.length ? cache.getAll(keys) : {};
+  var cached = {};
+  [scriptCache, CacheService.getUserCache()].forEach(function (cache) {
+    var keys = jobs.filter(function (j) { return j.cache === cache; }).map(function (j) { return j.cacheKey; });
+    if (keys.length) Object.assign(cached, cache.getAll(keys));
+  });
   var pending = jobs.filter(function (j) { return !(j.cacheKey in cached); });
   var responses = [];
   try {
     responses = pending.length ? UrlFetchApp.fetchAll(pending.map(function (j) { return j.request; })) : [];
   } catch (err) {
-    console.warn('Intel fetch failed: ' + err); // e.g. host not in urlFetchWhitelist
+    console.warn('External lookups failed: ' + err); // e.g. host not in urlFetchWhitelist
   }
   var fresh = {};
   pending.forEach(function (j, i) {
@@ -76,29 +85,62 @@ function lookupIntel(urls, domains) {
     } catch (err) {
       parsed = undefined;
     }
-    if (parsed !== undefined) fresh[j.cacheKey] = JSON.stringify(parsed);
-  });
-  if (Object.keys(fresh).length) cache.putAll(fresh, INTEL_CACHE_SECONDS);
-
-  function result(job) {
-    var raw = job.cacheKey in cached ? cached[job.cacheKey] : fresh[job.cacheKey];
-    return raw === undefined ? undefined : JSON.parse(raw);
-  }
-
-  var reputation = { checked: false, hits: [] };
-  var ages = { checked: false, ages: {} };
-  jobs.forEach(function (job) {
-    var r = result(job);
-    if (r === undefined) return;
-    if (job.kind === 'reputation') {
-      reputation.checked = true;
-      reputation.hits = reputation.hits.concat(r);
-    } else {
-      ages.checked = true;
-      ages.ages[job.domain] = r;
+    if (parsed !== undefined) {
+      fresh[j.cacheKey] = JSON.stringify(parsed);
+      j.cache.put(j.cacheKey, fresh[j.cacheKey], j.ttl || INTEL_CACHE_SECONDS);
     }
   });
-  return { reputation: reputation, domainAges: ages };
+
+  var out = { reputation: { checked: false, hits: [] }, domainAges: { checked: false, ages: {} }, models: null };
+  jobs.forEach(function (job) {
+    var raw = job.cacheKey in cached ? cached[job.cacheKey] : fresh[job.cacheKey];
+    if (raw === undefined) return;
+    var r = JSON.parse(raw);
+    if (job.kind === 'reputation') {
+      out.reputation.checked = true;
+      out.reputation.hits = out.reputation.hits.concat(r);
+    } else if (job.kind === 'age') {
+      out.domainAges.checked = true;
+      out.domainAges.ages[job.domain] = r;
+    } else {
+      out.models = r;
+    }
+  });
+  return out;
+}
+
+/**
+ * The ML model service (../model-service): URL model per link + text model on
+ * subject and body. Results are cached per message in the user's own cache.
+ */
+var MODEL_TEXT_MAX = 2000;
+function modelJob_(email, urls) {
+  var base = getConfig('MODEL_SERVICE_URL');
+  var key = getConfig('MODEL_SERVICE_KEY');
+  if (!base || !key) return null;
+  var isProb = function (x) { return typeof x === 'number' && isFinite(x) && x >= 0 && x <= 1; };
+  return {
+    kind: 'models',
+    cache: CacheService.getUserCache(),
+    cacheKey: 'ml:' + email.messageId,
+    request: {
+      url: base.replace(/\/$/, '') + '/score',
+      method: 'post',
+      contentType: 'application/json',
+      headers: { 'X-Service-Key': key },
+      muteHttpExceptions: true,
+      payload: JSON.stringify({
+        urls: urls,
+        text: ((email.subject || '') + '\n\n' + (email.bodyText || '')).slice(0, MODEL_TEXT_MAX),
+      }),
+    },
+    parse: function (code, body) {
+      if (code !== 200) return undefined;
+      var r = JSON.parse(body);
+      if (!Array.isArray(r.urls) || r.urls.length !== urls.length || !r.urls.every(isProb) || !isProb(r.text)) return undefined;
+      return { urls: urls.map(function (u, i) { return { url: u, p: r.urls[i] }; }), text: r.text };
+    },
+  };
 }
 
 function safeBrowsingJob_(urls, key) {
