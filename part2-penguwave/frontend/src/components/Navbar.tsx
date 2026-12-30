@@ -1,11 +1,9 @@
 import { Link, useLocation } from "react-router-dom";
+import { useAuth } from "../auth/AuthContext";
 
-interface NavbarProps {
-  onLoginClick: () => void;
-}
-
-export default function Navbar({ onLoginClick }: NavbarProps) {
+export default function Navbar() {
   const location = useLocation();
+  const { user, logout } = useAuth();
 
   return (
     <nav className="navbar">
@@ -14,23 +12,30 @@ export default function Navbar({ onLoginClick }: NavbarProps) {
           PenguWave 🐧
         </Link>
       </div>
-      <div className="navbar-links">
-        <Link
-          to="/events"
-          className={location.pathname.startsWith("/events") ? "active" : ""}
-        >
-          Events
-        </Link>
-        <Link
-          to="/users"
-          className={location.pathname === "/users" ? "active" : ""}
-        >
-          Users
-        </Link>
-        <button onClick={onLoginClick} className="navbar-login-btn">
-          Login
-        </button>
-      </div>
+      {user && (
+        <div className="navbar-links">
+          <Link
+            to="/events"
+            className={location.pathname.startsWith("/events") ? "active" : ""}
+          >
+            Events
+          </Link>
+          {user.role === "admin" && (
+            <Link
+              to="/users"
+              className={location.pathname === "/users" ? "active" : ""}
+            >
+              Users
+            </Link>
+          )}
+          <span className="navbar-user">
+            {user.email} · {user.role}
+          </span>
+          <button onClick={() => void logout()} className="navbar-login-btn">
+            Logout
+          </button>
+        </div>
+      )}
     </nav>
   );
 }

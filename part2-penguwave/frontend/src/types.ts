@@ -1,7 +1,13 @@
+export type Severity = "HIGH" | "MEDIUM" | "LOW";
+export type Role = "admin" | "analyst" | "viewer";
+export type UserStatus = "active" | "disabled";
+
+export const ROLES: Role[] = ["admin", "analyst", "viewer"];
+
 export interface SecurityEvent {
   id: string;
   timestamp: string;
-  severity: "HIGH" | "MEDIUM" | "LOW";
+  severity: Severity;
   title: string;
   description: string;
   assetHostname: string;
@@ -11,10 +17,10 @@ export interface SecurityEvent {
   userId: string;
 }
 
+// The API never returns passwords or hashes, so the client-side type has no such field.
 export interface User {
   id: string;
   email: string;
-  role: string;
-  status: string;
-  password: string;
+  role: Role;
+  status: UserStatus;
 }

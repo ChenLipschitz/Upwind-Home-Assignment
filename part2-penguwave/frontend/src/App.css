@@ -220,3 +220,50 @@ label {
   margin-bottom: 6px;
   line-height: 1.5;
 }
+
+/* Added with the backend wiring */
+.navbar-user {
+  font-size: 13px;
+  color: #777;
+}
+
+.muted {
+  color: #999;
+}
+
+.form-error {
+  color: #b00020;
+  font-size: 13px;
+  margin-bottom: 12px;
+}
+
+.event-description {
+  white-space: pre-wrap;
+  margin-bottom: 6px;
+  line-height: 1.5;
+}
+
+.btn-link {
+  background: none;
+  border: none;
+  padding: 0;
+  cursor: pointer;
+  font-size: 13px;
+  color: #0066cc;
+}
+
+.btn-link.danger {
+  color: red;
+}
+
+.btn-link:disabled {
+  color: #bbb;
+  cursor: not-allowed;
+}
+
+td select {
+  margin-top: 0;
+  padding: 4px 6px;
+  width: auto;
+  font-size: 13px;
+}

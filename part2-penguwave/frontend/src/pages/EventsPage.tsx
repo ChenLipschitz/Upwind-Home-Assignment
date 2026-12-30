@@ -1,28 +1,38 @@
-import { useState } from "react";
-import mockEvents from "../../data/mock_events.json";
-import { SecurityEvent } from "../types";
+import { useEffect, useMemo, useState } from "react";
+import { api, ApiError } from "../api";
+import type { SecurityEvent } from "../types";
+
+const severityColor = (s: string) => {
+  if (s === "HIGH") return "red";
+  if (s === "MEDIUM") return "orange";
+  return "green";
+};
 
 export default function EventsPage() {
+  const [events, setEvents] = useState<SecurityEvent[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [severityFilter, setSeverityFilter] = useState("ALL");
   const [selectedEvent, setSelectedEvent] = useState<SecurityEvent | null>(null);
 
-  const events = mockEvents as SecurityEvent[];
+  useEffect(() => {
+    // The server returns only the events this user may see (all for admins, own for others).
+    api.getEvents().then(setEvents, (err) =>
+      setError(err instanceof ApiError ? err.message : "Failed to load events")
+    );
+  }, []);
 
-  const filtered = events.filter((e) => {
-    const matchesSearch =
-      e.title.toLowerCase().includes(search.toLowerCase()) ||
-      e.description.toLowerCase().includes(search.toLowerCase()) ||
-      e.assetHostname.toLowerCase().includes(search.toLowerCase());
-    const matchesSeverity = severityFilter === "ALL" || e.severity === severityFilter;
-    return matchesSearch && matchesSeverity;
-  });
-
-  const severityColor = (s: string) => {
-    if (s === "HIGH") return "red";
-    if (s === "MEDIUM") return "orange";
-    return "green";
-  };
+  const filtered = useMemo(() => {
+    const term = search.toLowerCase();
+    return (events ?? []).filter((e) => {
+      const matchesSearch =
+        e.title.toLowerCase().includes(term) ||
+        e.description.toLowerCase().includes(term) ||
+        e.assetHostname.toLowerCase().includes(term);
+      const matchesSeverity = severityFilter === "ALL" || e.severity === severityFilter;
+      return matchesSearch && matchesSeverity;
+    });
+  }, [events, search, severityFilter]);
 
   return (
     <div className="page-container">
@@ -48,70 +58,73 @@ export default function EventsPage() {
         </select>
       </div>
 
+      {/* Plain JSX: React escapes the search term (the starter injected it as HTML). */}
       {search && (
         <p>
-          <span
-            dangerouslySetInnerHTML={{
-              __html: "Showing results for: <strong>" + search + "</strong>",
-            }}
-          />
-          {" "}({filtered.length} events)
+          Showing results for: <strong>{search}</strong> ({filtered.length} events)
         </p>
       )}
 
-      <table>
-        <thead>
-          <tr>
-            <th>Severity</th>
-            <th>Title</th>
-            <th>Asset</th>
-            <th>Source IP</th>
-            <th>Timestamp</th>
-          </tr>
-        </thead>
-        <tbody>
-          {filtered.map((event) => (
-            <tr
-              key={event.id}
-              onClick={() => setSelectedEvent(event)}
-              style={{ cursor: "pointer" }}
-            >
-              <td style={{ color: severityColor(event.severity), fontWeight: 600 }}>
-                {event.severity}
-              </td>
-              <td>{event.title}</td>
-              <td style={{ fontFamily: "monospace", fontSize: 13 }}>
-                {event.assetHostname}
-              </td>
-              <td style={{ fontFamily: "monospace", fontSize: 13 }}>
-                {event.sourceIp}
-              </td>
-              <td style={{ fontSize: 13 }}>
-                {new Date(event.timestamp).toLocaleString()}
-              </td>
+      {error && <p className="form-error" role="alert">{error}</p>}
+      {!events && !error && <p className="muted">Loading events…</p>}
+
+      {events && (
+        <table>
+          <thead>
+            <tr>
+              <th>Severity</th>
+              <th>Title</th>
+              <th>Asset</th>
+              <th>Source IP</th>
+              <th>Timestamp</th>
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {filtered.map((event) => (
+              <tr
+                key={event.id}
+                onClick={() => setSelectedEvent(event)}
+                style={{ cursor: "pointer" }}
+              >
+                <td style={{ color: severityColor(event.severity), fontWeight: 600 }}>
+                  {event.severity}
+                </td>
+                <td>{event.title}</td>
+                <td style={{ fontFamily: "monospace", fontSize: 13 }}>
+                  {event.assetHostname}
+                </td>
+                <td style={{ fontFamily: "monospace", fontSize: 13 }}>
+                  {event.sourceIp}
+                </td>
+                <td style={{ fontSize: 13 }}>
+                  {new Date(event.timestamp).toLocaleString()}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
 
-      {filtered.length === 0 && <p style={{ color: "#999" }}>No events found.</p>}
+      {events && filtered.length === 0 && <p className="muted">No events found.</p>}
 
-      <div style={{ marginTop: 12 }}>
-        <button
-          onClick={() => {
-            const blob = new Blob([JSON.stringify(filtered, null, 2)], { type: "application/json" });
-            const url = URL.createObjectURL(blob);
-            const a = document.createElement("a");
-            a.href = url;
-            a.download = "penguwave_events_export.json";
-            a.click();
-            URL.revokeObjectURL(url);
-          }}
-          style={{ fontSize: 13 }}
-        >
-          Export Events (JSON)
-        </button>
-      </div>
+      {events && (
+        <div style={{ marginTop: 12 }}>
+          <button
+            onClick={() => {
+              const blob = new Blob([JSON.stringify(filtered, null, 2)], { type: "application/json" });
+              const url = URL.createObjectURL(blob);
+              const a = document.createElement("a");
+              a.href = url;
+              a.download = "penguwave_events_export.json";
+              a.click();
+              URL.revokeObjectURL(url);
+            }}
+            style={{ fontSize: 13 }}
+          >
+            Export Events (JSON)
+          </button>
+        </div>
+      )}
 
       {/* Inline event detail */}
       {selectedEvent && (
@@ -131,12 +144,9 @@ export default function EventsPage() {
           <p>
             <strong>Description:</strong>
           </p>
-          {/* render rich text descriptions */}
-          <div
-            ref={(el) => {
-              if (el) el.innerHTML = selectedEvent.description;
-            }}
-          />
+          {/* Event text comes from monitored systems, i.e. potentially from an attacker:
+              render it as text, never as HTML (the starter used innerHTML here). */}
+          <p className="event-description">{selectedEvent.description}</p>
           <p>
             <strong>Asset:</strong> {selectedEvent.assetHostname} ({selectedEvent.assetIp})
           </p>

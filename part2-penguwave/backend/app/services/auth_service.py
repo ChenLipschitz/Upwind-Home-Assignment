@@ -1,0 +1,98 @@
+import hashlib
+import logging
+import secrets
+from datetime import UTC, datetime, timedelta
+
+from app.config import Settings
+from app.domain.errors import AuthenticationError, RateLimitedError
+from app.domain.models import Session, User
+from app.repositories.session_repository import SessionRepository
+from app.repositories.user_repository import UserRepository
+from app.services.password_hasher import PasswordHasher
+from app.services.rate_limiter import LoginRateLimiter
+
+audit = logging.getLogger("penguwave.audit")
+
+INVALID_CREDENTIALS = "Invalid email or password"
+# Refresh last_seen_at at most this often, so ordinary reads don't each cost a DB write.
+TOUCH_INTERVAL = timedelta(seconds=60)
+
+
+def hash_token(token: str) -> str:
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+class AuthService:
+    def __init__(
+        self,
+        users: UserRepository,
+        sessions: SessionRepository,
+        hasher: PasswordHasher,
+        limiter: LoginRateLimiter,
+        settings: Settings,
+    ):
+        self._users = users
+        self._sessions = sessions
+        self._hasher = hasher
+        self._limiter = limiter
+        self._idle = timedelta(minutes=settings.session_idle_minutes)
+        self._absolute = timedelta(hours=settings.session_absolute_hours)
+
+    def login(self, email: str, password: str, client_ip: str) -> tuple[str, User]:
+        """Returns (session token, user). The token is only ever sent to the client as a cookie."""
+        email = email.lower()
+        if self._limiter.is_blocked(email, client_ip):
+            audit.warning("login.rate_limited email=%s ip=%s", email, client_ip)
+            raise RateLimitedError()
+
+        user = self._users.get_by_email(email)
+        # Always run argon2 (against a dummy hash for unknown emails) and return one message for
+        # every failure, so neither timing nor wording reveals which accounts exist or are disabled.
+        password_ok = self._hasher.verify(user.password_hash if user else None, password)
+        if not (user and password_ok and user.is_active):
+            self._limiter.record_failure(email, client_ip)
+            audit.warning("login.failed email=%s ip=%s", email, client_ip)
+            raise AuthenticationError(INVALID_CREDENTIALS)
+
+        self._limiter.reset(email)
+        if self._hasher.needs_rehash(user.password_hash):
+            user.password_hash = self._hasher.hash(password)
+
+        now = datetime.now(UTC)
+        self._sessions.delete_expired(now)
+        token = secrets.token_urlsafe(32)
+        self._sessions.add(
+            Session(
+                token_hash=hash_token(token),
+                user_id=user.id,
+                created_at=now,
+                last_seen_at=now,
+                expires_at=now + self._absolute,
+            )
+        )
+        audit.info("login.succeeded user=%s ip=%s", user.id, client_ip)
+        return token, user
+
+    def authenticate(self, token: str | None) -> User:
+        if not token:
+            raise AuthenticationError()
+        token_hash = hash_token(token)
+        session = self._sessions.get(token_hash)
+        now = datetime.now(UTC)
+        if session is None or session.expires_at <= now or session.last_seen_at + self._idle <= now:
+            if session is not None:
+                self._sessions.delete(token_hash)
+            raise AuthenticationError()
+
+        user = self._users.get(session.user_id)
+        if user is None or not user.is_active:
+            self._sessions.delete(token_hash)
+            raise AuthenticationError()
+
+        if now - session.last_seen_at >= TOUCH_INTERVAL:
+            session.last_seen_at = now
+        return user
+
+    def logout(self, token: str | None) -> None:
+        if token:
+            self._sessions.delete(hash_token(token))

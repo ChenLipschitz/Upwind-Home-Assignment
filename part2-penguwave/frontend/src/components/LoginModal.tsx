@@ -1,65 +1,69 @@
 import { useState } from "react";
+import { useAuth } from "../auth/AuthContext";
+import { ApiError } from "../api";
 
-interface LoginModalProps {
-  onClose: () => void;
-}
-
-export default function LoginModal({ onClose }: LoginModalProps) {
+/** Shown whenever there is no session. It can't be dismissed: there is nothing behind it. */
+export default function LoginModal() {
+  const { login } = useAuth();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    console.log("Login:", email, password);
-
-    // Try to call backend (will fail if no backend running)
-    fetch("http://localhost:3001/api/auth/login", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ email, password }),
-    })
-      .then((res) => res.json())
-      .then((data) => {
-        localStorage.setItem("token", data.token);
-      })
-      .catch(() => {
-        // Backend not running — just close the modal
-      });
-
-    onClose();
+    setError(null);
+    setSubmitting(true);
+    try {
+      await login(email, password);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Login failed");
+      setPassword("");
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
-    <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal" onClick={(e) => e.stopPropagation()}>
-        <button className="modal-close" onClick={onClose}>
-          ✕
-        </button>
-        <h2>Sign In</h2>
+    <div className="modal-backdrop">
+      <div className="modal" role="dialog" aria-modal="true" aria-labelledby="login-title">
+        <h2 id="login-title">Sign In</h2>
         <p style={{ color: "#666", marginBottom: 20, fontSize: 14 }}>
           Enter your credentials to access PenguWave
         </p>
         <form onSubmit={handleSubmit}>
           <div style={{ marginBottom: 12 }}>
-            <label>Email</label>
+            <label htmlFor="login-email">Email</label>
             <input
+              id="login-email"
               type="email"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               placeholder="you@company.com"
+              autoComplete="username"
+              required
+              autoFocus
             />
           </div>
           <div style={{ marginBottom: 16 }}>
-            <label>Password</label>
+            <label htmlFor="login-password">Password</label>
             <input
+              id="login-password"
               type="password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               placeholder="••••••••"
+              autoComplete="current-password"
+              required
             />
           </div>
-          <button type="submit" className="btn-primary" style={{ width: "100%" }}>
-            Sign In
+          {error && (
+            <p className="form-error" role="alert">
+              {error}
+            </p>
+          )}
+          <button type="submit" className="btn-primary" style={{ width: "100%" }} disabled={submitting}>
+            {submitting ? "Signing in…" : "Sign In"}
           </button>
         </form>
       </div>
