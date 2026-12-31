@@ -64,7 +64,7 @@ def test_admin_cannot_lock_themselves_out(admin):
     assert admin.get("/api/auth/me").json()["role"] == "admin"
 
 
-def test_role_change_and_disable_revoke_existing_sessions(admin, analyst):
+def test_role_change_revokes_existing_sessions(admin, analyst):
     assert analyst.get("/api/events").status_code == 200
     admin.patch("/api/users/usr-002", json={"role": "viewer"})
     assert analyst.get("/api/events").status_code == 401  # must log in again to get the new role

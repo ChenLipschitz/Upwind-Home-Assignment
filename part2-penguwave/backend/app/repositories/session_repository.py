@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import delete
+from sqlalchemy import delete, or_, select
 from sqlalchemy.orm import Session as DbSession
 
 from app.domain.models import Session
@@ -23,5 +23,18 @@ class SessionRepository:
     def delete_for_user(self, user_id: str) -> None:
         self._session.execute(delete(Session).where(Session.user_id == user_id))
 
-    def delete_expired(self, now: datetime) -> None:
-        self._session.execute(delete(Session).where(Session.expires_at <= now))
+    def keep_newest(self, user_id: str, keep: int) -> None:
+        """Ends the user's oldest sessions beyond `keep`."""
+        oldest = (
+            select(Session.token_hash)
+            .where(Session.user_id == user_id)
+            .order_by(Session.created_at.desc())
+            .offset(keep)
+        )
+        self._session.execute(delete(Session).where(Session.token_hash.in_(oldest)))
+
+    def delete_expired(self, now: datetime, idle_before: datetime) -> None:
+        """Removes sessions past their absolute expiry or idle for too long."""
+        self._session.execute(
+            delete(Session).where(or_(Session.expires_at <= now, Session.last_seen_at <= idle_before))
+        )

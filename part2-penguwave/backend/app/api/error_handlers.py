@@ -5,6 +5,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException
 
+from app.api.middleware import SecurityHeadersMiddleware
 from app.domain.errors import AppError
 
 logger = logging.getLogger("penguwave")
@@ -39,9 +40,17 @@ class ErrorHandlers:
 
     @classmethod
     async def _http_error(cls, _: Request, exc: HTTPException) -> JSONResponse:
-        return cls._json(exc.status_code, str(exc.detail))
+        response = cls._json(exc.status_code, str(exc.detail))
+        # Keep the framework's headers, e.g. the "Allow: GET" a 405 must carry (RFC 9110 §15.5.6).
+        response.headers.update(exc.headers or {})
+        return response
 
     @classmethod
     async def _unexpected_error(cls, request: Request, exc: Exception) -> JSONResponse:
-        logger.exception("Unhandled error on %s %s", request.method, request.url.path)
-        return cls._json(500, "Internal server error")
+        # The engine hides SQL parameters, so this traceback carries no hashes, tokens or emails.
+        # %r: the path is client-controlled, so it is logged quoted and escaped.
+        logger.exception("Unhandled error on %s %r", request.method, request.url.path)
+        response = cls._json(500, "Internal server error")
+        # This handler runs outside the middleware stack, so add the security headers here.
+        response.headers.update(SecurityHeadersMiddleware.HEADERS)
+        return response

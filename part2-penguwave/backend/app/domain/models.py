@@ -29,8 +29,14 @@ class User(Base):
     id: Mapped[str] = mapped_column(String(64), primary_key=True)
     email: Mapped[str] = mapped_column(String(254), unique=True, index=True)
     password_hash: Mapped[str] = mapped_column(String(255))
-    role: Mapped[Role] = mapped_column(Enum(Role, native_enum=False, validate_strings=True))
-    status: Mapped[UserStatus] = mapped_column(Enum(UserStatus, native_enum=False, validate_strings=True))
+    # create_constraint: a CHECK in the table itself, so even a bug or a manual SQL fix can't store
+    # a role or status that doesn't exist (defence in depth behind the API's validation).
+    role: Mapped[Role] = mapped_column(
+        Enum(Role, native_enum=False, validate_strings=True, create_constraint=True, name="ck_users_role")
+    )
+    status: Mapped[UserStatus] = mapped_column(
+        Enum(UserStatus, native_enum=False, validate_strings=True, create_constraint=True, name="ck_users_status")
+    )
     created_at: Mapped[datetime] = mapped_column(UTCDateTime())
 
     @property

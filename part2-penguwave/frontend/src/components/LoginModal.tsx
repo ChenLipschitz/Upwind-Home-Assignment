@@ -4,7 +4,7 @@ import { ApiError } from "../api";
 
 /** Shown whenever there is no session. It can't be dismissed: there is nothing behind it. */
 export default function LoginModal() {
-  const { login } = useAuth();
+  const { login, notice } = useAuth();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -31,6 +31,12 @@ export default function LoginModal() {
         <p style={{ color: "#666", marginBottom: 20, fontSize: 14 }}>
           Enter your credentials to access PenguWave
         </p>
+        {/* e.g. "Your session has ended…", so a sudden login form isn't a mystery. */}
+        {notice && !error && (
+          <p className="form-notice" role="status">
+            {notice}
+          </p>
+        )}
         <form onSubmit={handleSubmit}>
           <div style={{ marginBottom: 12 }}>
             <label htmlFor="login-email">Email</label>

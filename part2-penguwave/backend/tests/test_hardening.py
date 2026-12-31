@@ -1,0 +1,299 @@
+"""Findings from the security review: races, session cleanup, limits, pagination, audit outcomes."""
+
+import json
+import logging
+import os
+import time
+import shlex
+import threading
+from contextlib import contextmanager
+from urllib.parse import quote
+from concurrent.futures import ThreadPoolExecutor
+
+from fastapi.testclient import TestClient
+from sqlalchemy import text
+from sqlalchemy.exc import IntegrityError
+
+from app.config import Settings
+from app.domain.enums import Role, UserStatus
+from app.repositories.user_repository import UserRepository
+from app.main import create_app
+from app.services.rate_limiter import LoginRateLimiter
+from app.services.user_service import UserService
+from tests.conftest import ADMIN, ANALYST, PASSWORDS
+
+
+@contextmanager
+def plain_db(client):
+    with client.app.state.container.database.session() as db:
+        yield db
+
+
+def slow_clock():
+    """Widens the gap between check and count, so a missing lock shows up despite the GIL."""
+    time.sleep(0.001)
+    return time.monotonic()
+
+
+def test_parallel_attempts_cannot_get_past_the_login_limit():
+    limiter = LoginRateLimiter(max_attempts=5, window_seconds=300, clock=slow_clock)
+    with ThreadPoolExecutor(max_workers=30) as pool:
+        allowed = list(pool.map(lambda _: limiter.try_acquire("victim@x.io", "1.2.3.4"), range(30)))
+    assert allowed.count(True) == 5
+
+
+def test_parallel_wrong_logins_over_http_get_exactly_the_limit(client):
+    with ThreadPoolExecutor(max_workers=10) as pool:
+        statuses = list(pool.map(
+            lambda i: client.post("/api/auth/login", json={"email": ANALYST, "password": f"guess-{i}-xx"}).status_code,
+            range(10),
+        ))
+    assert sorted(statuses) == [401] * 3 + [429] * 7  # conftest: 3 per account+client
+
+
+def test_one_account_is_limited_across_ips():
+    """Credential stuffing from many IPs: after 4x the per-client limit, the account itself is closed."""
+    limiter = LoginRateLimiter(max_attempts=5, window_seconds=300)
+    assert all(limiter.try_acquire("victim@x.io", f"10.0.0.{n}") for n in range(20))
+    assert not limiter.try_acquire("victim@x.io", "10.0.1.1")
+
+
+def test_strangers_cannot_lock_a_user_out_with_a_few_attempts():
+    limiter = LoginRateLimiter(max_attempts=5, window_seconds=300)
+    for _ in range(5):
+        assert limiter.try_acquire("admin@x.io", "6.6.6.6")
+    assert not limiter.try_acquire("admin@x.io", "6.6.6.6")  # the attacker's client is blocked...
+    assert limiter.try_acquire("admin@x.io", "10.0.0.7")  # ...the real admin's is not
+
+
+def test_two_admins_demoting_each_other_at_once_leave_one_admin(admin, app):
+    second = {"email": "admin2@penguwave.io", "password": "second-admin-pass", "role": "admin"}
+    admin2_id = admin.post("/api/users", json=second).json()["id"]
+    admin2 = TestClient(app)
+    admin2.post("/api/auth/login", json={"email": second["email"], "password": second["password"]})
+
+    # Hold both requests after they have read their target, so both decide at the same moment.
+    barrier, original = threading.Barrier(2, timeout=10), UserService._get
+
+    def synchronized_get(self, user_id):
+        user = original(self, user_id)
+        barrier.wait()
+        return user
+
+    UserService._get = synchronized_get
+    try:
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            first = pool.submit(admin.patch, f"/api/users/{admin2_id}", json={"role": "viewer"})
+            other = pool.submit(admin2.patch, "/api/users/usr-001", json={"role": "viewer"})
+            statuses = sorted([first.result().status_code, other.result().status_code])
+    finally:
+        UserService._get = original
+
+    assert statuses[0] == 200 and statuses[1] in (401, 403)
+    with app.state.container.database.session() as db:
+        admins = db.execute(text("SELECT count(*) FROM users WHERE role='ADMIN' AND status='ACTIVE'")).scalar()
+    assert admins == 1
+
+
+def test_each_admin_guard_blocks_on_its_own(app):
+    """The single-statement guard has two checks; each must refuse a write by itself."""
+    with app.state.container.database.session() as db:
+        users = UserRepository(db)
+        target = users.get("usr-003")
+        # Actor is no admin (an analyst, or an admin demoted mid-request): nothing written.
+        assert not users.update_guarded(target, "usr-002", {"status": UserStatus.ACTIVE}, keep_another_admin=False)
+        # Demoting the only active admin: nothing written, even by an admin.
+        only_admin = users.get("usr-001")
+        assert not users.update_guarded(only_admin, "usr-001", {"role": Role.VIEWER}, keep_another_admin=True)
+        assert not users.delete_guarded(only_admin, "usr-001", keep_another_admin=True)
+        # Control: a valid change by an admin goes through.
+        assert users.update_guarded(target, "usr-001", {"status": UserStatus.ACTIVE}, keep_another_admin=False)
+    with app.state.container.database.session() as db:
+        assert db.execute(text("SELECT role FROM users WHERE id='usr-001'")).scalar() == "ADMIN"
+
+
+def test_plain_text_posts_like_html_forms_send_are_refused(admin):
+    body = '{"email": "form@penguwave.io", "password": "form-password-1", "role": "admin"}'
+    response = admin.post("/api/users", content=body, headers={"Content-Type": "text/plain"})
+    assert response.status_code in (400, 415)
+    assert "form@penguwave.io" not in admin.get("/api/users").text
+
+
+def test_logging_in_again_ends_the_previous_session(admin, app):
+    old_token = admin.cookies.get("pw_session")
+    assert admin.post("/api/auth/login", json={"email": ADMIN, "password": PASSWORDS[ADMIN]}).status_code == 200
+    stale = TestClient(app)
+    stale.cookies.set("pw_session", old_token, path="/api")
+    assert stale.get("/api/auth/me").status_code == 401
+    assert admin.get("/api/auth/me").status_code == 200
+
+
+def test_cookie_is_secure_by_default(tmp_path):
+    settings = Settings(
+        _env_file=None,
+        database_url=f"sqlite:///{tmp_path / 's.db'}",
+        seed_demo_users=True,
+        seed_admin_password="admin-test-password",
+    )
+    with TestClient(create_app(settings)) as client:
+        cookie = client.post("/api/auth/login", json={"email": ADMIN, "password": "admin-test-password"}).headers["set-cookie"]
+    assert "Secure" in cookie and "HttpOnly" in cookie
+
+
+def test_deleting_a_user_ends_their_live_session(admin, analyst):
+    assert analyst.get("/api/events").status_code == 200
+    assert admin.delete("/api/users/usr-002").status_code == 200
+    assert analyst.get("/api/events").status_code == 401
+
+
+def test_events_cannot_be_changed_by_anyone(admin):
+    for method in ("POST", "PUT", "PATCH", "DELETE"):
+        for path in ("/api/events", "/api/events/evt-001"):
+            response = admin.request(method, path, json={"severity": "LOW"})
+            # 405 (the resource exists, the method doesn't), with the Allow header RFC 9110 requires.
+            allowed = {method.strip() for method in response.headers.get("allow", "").split(",")}
+            assert (response.status_code, allowed) == (405, {"GET", "HEAD"}), (method, path)
+    assert admin.get("/api/events/evt-001").json()["severity"] == "HIGH"
+
+
+def test_oversized_bodies_are_refused_before_being_read(client):
+    huge = {"email": "a@b.io", "password": "x" * 100_000}
+    assert client.post("/api/auth/login", json=huge).status_code == 413
+
+    def chunks():  # no Content-Length: the size is only known while streaming
+        for _ in range(40):
+            yield b"x" * 1024
+
+    streamed = client.post("/api/auth/login", content=chunks(), headers={"Content-Type": "application/json"})
+    assert (streamed.status_code, streamed.json()) == (413, {"error": "Request body too large"})
+
+
+def test_lists_are_paginated_with_a_total(admin):
+    total = len(json.loads(Settings(_env_file=None).events_file.read_text()))
+    page = admin.get("/api/events", params={"limit": 10, "offset": total - 5})
+    assert len(page.json()) == 5 and page.headers["x-total-count"] == str(total)
+    assert admin.get("/api/users", params={"limit": 2}).headers["x-total-count"] == "3"
+    for params in ({"limit": 501}, {"limit": 0}, {"offset": -1}, {"sort": "password_hash"}):
+        assert admin.get("/api/events", params=params).status_code == 400, params
+
+
+def test_audit_log_records_outcome_of_every_user_change(admin, caplog):
+    with caplog.at_level(logging.INFO, logger="penguwave.audit"):
+        admin.patch("/api/users/usr-002", json={"role": "viewer"})
+        admin.delete("/api/users/usr-001")  # refused: own account
+        admin.patch("/api/users/usr-nope", json={"role": "viewer"})  # refused: unknown user
+    lines = [r.getMessage() for r in caplog.records]
+    assert any("user.update actor=usr-001 target=usr-002 role=viewer result=success" in line for line in lines)
+    assert any("user.delete actor=usr-001 target=usr-001 result=rejected status=400" in line for line in lines)
+    assert any("user.update actor=usr-001 target=usr-nope role=viewer result=rejected status=404" in line for line in lines)
+
+
+def test_login_outcomes_are_audited_without_secrets(client, caplog):
+    with caplog.at_level(logging.INFO, logger="penguwave.audit"):
+        client.post("/api/auth/login", json={"email": ANALYST, "password": "wrong-password-9"})
+        client.post("/api/auth/login", json={"email": ANALYST, "password": PASSWORDS[ANALYST]})
+    text = caplog.text
+    assert "login actor=analyst@penguwave.io ip=testclient result=rejected status=401" in text
+    assert "login actor=analyst@penguwave.io ip=testclient result=success" in text
+    assert "wrong-password-9" not in text and PASSWORDS[ANALYST] not in text and "argon2" not in text
+
+
+def test_user_controlled_text_cannot_forge_audit_lines(admin, analyst, caplog):
+    forged = "x result=success\x85 \x1b[2J\n2026-12-30 INFO penguwave.audit user.delete actor=usr-001 result=success"
+    with caplog.at_level(logging.INFO, logger="penguwave.audit"):
+        encoded = quote(forged, safe="")  # percent-encoded, as an attacker would send it
+        analyst.delete(f"/api/users/{encoded}")  # denied: logged with the route template, not the URL
+        admin.delete(f"/api/users/{encoded}")  # admin: the decoded ID reaches the audit entry
+    for record in caplog.records:
+        line = record.getMessage()
+        assert not any(ch in line for ch in "\n\r\x85 \x1b"), line
+        fields = [token for token in shlex.split(line) if token.startswith("result=")]
+        assert len(fields) == 1, line  # quoted values can't add a second, forged result field
+    assert any('request="DELETE /api/users/{user_id}"' in r.getMessage() for r in caplog.records)
+
+
+def test_huge_offset_is_rejected_not_a_server_error(admin):
+    assert admin.get("/api/users", params={"offset": 2**63}).status_code == 400
+
+
+def test_demo_users_are_off_by_default_and_follow_the_password_policy(tmp_path):
+    plain = Settings(_env_file=None, database_url=f"sqlite:///{tmp_path / 'a.db'}")
+    with TestClient(create_app(plain)) as client:
+        login = client.post("/api/auth/login", json={"email": ADMIN, "password": "anything-at-all"})
+        assert login.status_code == 401
+        with plain_db(client) as db:
+            assert db.execute(text("SELECT count(*) FROM users")).scalar() == 0
+
+    weak = Settings(_env_file=None, database_url=f"sqlite:///{tmp_path / 'b.db'}", seed_demo_users=True, seed_admin_password="short")
+    try:
+        with TestClient(create_app(weak)):
+            raise AssertionError("startup should refuse a weak seed password")
+    except ValueError as exc:
+        assert "at least 12" in str(exc)
+
+
+def test_sessions_per_user_are_capped(app, client):
+    for _ in range(14):
+        client.post("/api/auth/login", json={"email": ANALYST, "password": PASSWORDS[ANALYST]})
+        client.cookies.clear()  # a new "device" each time, so re-login revocation doesn't apply
+    with app.state.container.database.session() as db:
+        assert db.execute(text("SELECT count(*) FROM sessions WHERE user_id='usr-002'")).scalar() == 10
+
+
+def test_trailing_slash_is_not_redirected_with_the_client_host(admin):
+    response = admin.get("/api/events/", headers={"Host": "evil.example"}, follow_redirects=False)
+    assert response.status_code == 404 and "location" not in response.headers
+
+
+def test_database_file_is_readable_by_its_owner_only(settings, app):
+    database_file = settings.database_url.removeprefix("sqlite:///")
+    assert os.stat(database_file).st_mode & 0o777 == 0o600
+
+
+def test_racing_change_and_delete_of_one_user_never_return_500(admin, app):
+    victim = admin.post("/api/users", json={"email": "racer@penguwave.io", "password": "racer-password-1", "role": "analyst"}).json()["id"]
+    second = TestClient(app)
+    second.cookies.update(admin.cookies)
+    barrier, original = threading.Barrier(2, timeout=10), UserService._get
+
+    def synchronized_get(self, user_id):
+        user = original(self, user_id)
+        barrier.wait()
+        return user
+
+    UserService._get = synchronized_get
+    try:
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            patch = pool.submit(admin.patch, f"/api/users/{victim}", json={"role": "viewer"})
+            delete = pool.submit(second.delete, f"/api/users/{victim}")
+            statuses = sorted([patch.result().status_code, delete.result().status_code])
+    finally:
+        UserService._get = original
+    assert statuses in ([200, 200], [200, 404]), statuses  # never 400 "last admin" or 500
+
+
+def test_database_itself_refuses_unknown_roles_and_statuses(app):
+    """Defence in depth: even raw SQL that bypasses the API can't store a role or status that doesn't exist."""
+    for statement in (
+        "UPDATE users SET role = 'SUPERADMIN' WHERE id = 'usr-002'",
+        "UPDATE users SET status = 'GODMODE' WHERE id = 'usr-002'",
+        "INSERT INTO users (id, email, password_hash, role, status, created_at)"
+        " VALUES ('usr-x', 'x@x.io', 'h', 'ROOT', 'ACTIVE', '2026-01-01 00:00:00')",
+    ):
+        try:
+            with app.state.container.database.session() as db:
+                db.execute(text(statement))
+            raise AssertionError(f"accepted: {statement}")
+        except IntegrityError as exc:
+            assert "CHECK constraint failed" in str(exc)
+    with app.state.container.database.session() as db:
+        assert db.execute(text("SELECT role, status FROM users WHERE id = 'usr-002'")).one() == ("ANALYST", "ACTIVE")
+
+
+def test_login_and_me_tell_the_app_the_idle_limit(client, settings):
+    """The app's idle timer uses the server's limit, so both sign out at the same moment."""
+    expected = str(settings.session_idle_minutes * 60)
+    login = client.post("/api/auth/login", json={"email": ANALYST, "password": PASSWORDS[ANALYST]})
+    assert login.headers["x-session-idle-seconds"] == expected
+    assert client.get("/api/auth/me").headers["x-session-idle-seconds"] == expected
+    assert client.get("/api/auth/session").status_code == 404  # no background-polling endpoint

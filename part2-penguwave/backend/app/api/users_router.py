@@ -1,15 +1,19 @@
-from fastapi import APIRouter, status
+from typing import Annotated
+
+from fastapi import APIRouter, Query, Response, status
 
 from app.api.dependencies import AdminUser, UserServiceDep
-from app.domain.schemas import Message, UserCreate, UserOut, UserUpdate
+from app.domain.schemas import Message, Page, UserCreate, UserOut, UserUpdate
 
 # Every route requires an admin (AdminUser dependency); others get 403, anonymous 401.
 router = APIRouter(prefix="/api/users", tags=["users"])
 
 
 @router.get("")
-def list_users(_: AdminUser, users: UserServiceDep) -> list[UserOut]:
-    return [UserOut.model_validate(user) for user in users.list()]
+def list_users(_: AdminUser, users: UserServiceDep, page: Annotated[Page, Query()], response: Response) -> list[UserOut]:
+    found, total = users.list(page.limit, page.offset)
+    response.headers["X-Total-Count"] = str(total)
+    return [UserOut.model_validate(user) for user in found]
 
 
 @router.post("", status_code=status.HTTP_201_CREATED)

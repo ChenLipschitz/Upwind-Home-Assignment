@@ -1,83 +1,76 @@
-import logging
 import uuid
 from datetime import UTC, datetime
 
-from sqlalchemy.exc import IntegrityError
-
 from app.domain.enums import Role, UserStatus
-from app.domain.errors import ConflictError, NotFoundError, ValidationError
+from app.domain.errors import ConflictError, ForbiddenError, NotFoundError, ValidationError
 from app.domain.models import User
 from app.domain.schemas import UserCreate, UserUpdate
 from app.repositories.session_repository import SessionRepository
 from app.repositories.user_repository import UserRepository
+from app.services.audit_log import AuditLog
 from app.services.password_hasher import PasswordHasher
 
-audit = logging.getLogger("penguwave.audit")
+LAST_ADMIN = "At least one active admin must remain"
 
 
 class UserService:
     """User management. Callers are already known to be admins (see AccessPolicy); this class
     enforces the rules that keep the system manageable: nobody can lock themselves out, and there
-    is always at least one active admin."""
+    is always at least one active admin. Every attempt is audited with its outcome."""
 
-    def __init__(self, users: UserRepository, sessions: SessionRepository, hasher: PasswordHasher):
+    def __init__(self, users: UserRepository, sessions: SessionRepository, hasher: PasswordHasher, audit: AuditLog):
         self._users = users
         self._sessions = sessions
         self._hasher = hasher
+        self._audit = audit
 
-    def list(self) -> list[User]:
-        return self._users.list()
+    def list(self, limit: int, offset: int) -> tuple[list[User], int]:
+        return self._users.list(limit, offset), self._users.count()
 
     def create(self, actor: User, data: UserCreate) -> User:
         email = data.email.lower()
+        self._audit.record("user.create", actor.id, email, role=data.role)
+        # Hash first, before touching the database: argon2 is slow, and SQLite allows one writer
+        # at a time, so no lock may be held while it runs.
+        password_hash = self._hasher.hash(data.password)
         if self._users.get_by_email(email):
             raise ConflictError("A user with this email already exists")
         user = User(
             id=f"usr-{uuid.uuid4().hex}",
             email=email,
-            password_hash=self._hasher.hash(data.password),
+            password_hash=password_hash,
             role=data.role,
             status=UserStatus.ACTIVE,
             created_at=datetime.now(UTC),
         )
-        try:
-            self._users.add(user)
-        except IntegrityError:  # concurrent create with the same email
-            raise ConflictError("A user with this email already exists") from None
-        audit.info("user.created actor=%s user=%s role=%s", actor.id, user.id, user.role)
-        return user
+        return self._users.add(user)  # raises ConflictError if a concurrent request took the email
 
     def update(self, actor: User, user_id: str, data: UserUpdate) -> User:
-        if data.role is None and data.status is None:
+        changes = data.model_dump(exclude_none=True)
+        self._audit.record("user.update", actor.id, user_id, **changes)
+        if not changes:
             raise ValidationError("Provide a role and/or status to update")
         user = self._get(user_id)
         if user.id == actor.id:
             raise ValidationError("You cannot change your own role or status")
 
         loses_admin = user.is_admin and user.is_active and (
-            (data.role is not None and data.role != Role.ADMIN)
-            or (data.status is not None and data.status != UserStatus.ACTIVE)
+            changes.get("role", Role.ADMIN) != Role.ADMIN or changes.get("status", UserStatus.ACTIVE) != UserStatus.ACTIVE
         )
-        if loses_admin:
-            self._ensure_not_last_admin()
-
-        changes = data.model_dump(exclude_none=True)
-        for field, value in changes.items():
-            setattr(user, field, value)
-        # Privileges changed: force a fresh login so no session keeps the old role.
+        if not self._users.update_guarded(user, actor.id, changes, keep_another_admin=loses_admin):
+            self._raise_guard_failure(actor, user_id)
+        # Privileges changed: end every session of that user, on every device.
         self._sessions.delete_for_user(user.id)
-        audit.info("user.updated actor=%s user=%s changes=%s", actor.id, user.id, changes)
         return user
 
     def delete(self, actor: User, user_id: str) -> None:
+        self._audit.record("user.delete", actor.id, user_id)
         user = self._get(user_id)
         if user.id == actor.id:
             raise ValidationError("You cannot delete your own account")
-        if user.is_admin and user.is_active:
-            self._ensure_not_last_admin()
-        self._sessions.delete_for_user(user.id)
-        self._users.delete(user)
-        audit.info("user.deleted actor=%s user=%s", actor.id, user.id)
+        # The user's sessions go with the row (ON DELETE CASCADE).
+        if not self._users.delete_guarded(user, actor.id, keep_another_admin=user.is_admin and user.is_active):
+            self._raise_guard_failure(actor, user_id)
 
     def _get(self, user_id: str) -> User:
         user = self._users.get(user_id)
@@ -85,6 +78,11 @@ class UserService:
             raise NotFoundError("User not found")
         return user
 
-    def _ensure_not_last_admin(self) -> None:
-        if self._users.count_active_admins() <= 1:
-            raise ValidationError("At least one active admin must remain")
+    def _raise_guard_failure(self, actor: User, user_id: str) -> None:
+        """Nothing was written. Explain why: a concurrent request deleted the user, the actor lost
+        admin rights while this request was in flight, or no active admin would have remained."""
+        if not self._users.exists(user_id):
+            raise NotFoundError("User not found")
+        if not self._users.is_active_admin(actor.id):
+            raise ForbiddenError()
+        raise ValidationError(LAST_ADMIN)

@@ -2,7 +2,7 @@ import json
 
 from app.config import Settings
 
-ALL_EVENTS = json.loads(Settings().events_file.read_text())
+ALL_EVENTS = json.loads(Settings(_env_file=None).events_file.read_text())
 ANALYST_EVENTS = {e["id"] for e in ALL_EVENTS if e["userId"] == "usr-002"}
 OTHERS_EVENT = next(e["id"] for e in ALL_EVENTS if e["userId"] != "usr-002")
 

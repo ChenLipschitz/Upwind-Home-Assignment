@@ -31,7 +31,7 @@ export default function Navbar() {
           <span className="navbar-user">
             {user.email} · {user.role}
           </span>
-          <button onClick={() => void logout()} className="navbar-login-btn">
+          <button onClick={logout} className="navbar-login-btn">
             Logout
           </button>
         </div>

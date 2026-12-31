@@ -44,6 +44,17 @@ class LoginResponse(BaseModel):
     user: UserOut
 
 
+class Page(RequestModel):
+    """Pagination query: ?limit=&offset=. The total is returned in the X-Total-Count header."""
+
+    limit: int = Field(default=100, ge=1, le=500)
+    offset: int = Field(default=0, ge=0, le=1_000_000)
+
+
+class EventQuery(Page):
+    severity: Severity | None = None
+
+
 class Message(BaseModel):
     message: str
 
@@ -59,5 +70,5 @@ class Event(BaseModel):
     assetHostname: str
     assetIp: str
     sourceIp: str
-    tags: list[str]
+    tags: tuple[str, ...]
     userId: str

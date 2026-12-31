@@ -24,13 +24,27 @@ class Settings(BaseSettings):
     # /api, so the browser's Origin is the frontend's.
     allowed_origins: list[str] = ["http://localhost:5173", "http://127.0.0.1:5173"]
 
+    # Largest accepted request body. The biggest legitimate one (create user) is well under 1 KB.
+    max_body_bytes: int = 16_384
+
     login_max_attempts: int = 5
+    # Oldest sessions are ended beyond this many per user, so logins can't pile up rows forever.
+    max_sessions_per_user: int = 10
     login_window_seconds: int = 300
 
-    # Optional seed passwords; generated and printed once when unset.
+    # Demo users (admin/analyst/viewer matching mock_events.json) on an empty database. Off by
+    # default: a production database must never get a known demo admin. .env.example turns it on.
+    seed_demo_users: bool = False
+    # Optional seed passwords (12+ characters); generated and printed once when unset.
     seed_admin_password: SecretStr | None = None
     seed_analyst_password: SecretStr | None = None
     seed_viewer_password: SecretStr | None = None
 
     # Interactive OpenAPI docs at /docs. Off by default: they advertise the API surface.
     enable_docs: bool = False
+
+    host: str = "127.0.0.1"
+    port: int = 3001
+    # IPs of the reverse proxy allowed to set X-Forwarded-For (e.g. "10.0.0.5"). Unset = the header
+    # is ignored, so a client can't fake its IP to dodge the per-IP login limit or forge audit logs.
+    forwarded_allow_ips: str | None = None

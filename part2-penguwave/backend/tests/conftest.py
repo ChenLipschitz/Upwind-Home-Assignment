@@ -18,9 +18,11 @@ ADMIN, ANALYST, VIEWER = PASSWORDS
 @pytest.fixture
 def settings(tmp_path) -> Settings:
     return Settings(
+        _env_file=None,  # tests must not depend on a developer's local .env
         database_url=f"sqlite:///{tmp_path / 'test.db'}",
         cookie_secure=False,  # the test client talks plain http
         login_max_attempts=3,
+        seed_demo_users=True,
         seed_admin_password=PASSWORDS[ADMIN],
         seed_analyst_password=PASSWORDS[ANALYST],
         seed_viewer_password=PASSWORDS[VIEWER],

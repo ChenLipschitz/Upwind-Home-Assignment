@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api, ApiError } from "../api";
 import { useAuth } from "../auth/AuthContext";
 import { ROLES, type Role, type User } from "../types";
@@ -10,7 +10,10 @@ const errorMessage = (err: unknown) => (err instanceof ApiError ? err.message : 
 export default function UsersPage() {
   const { user: me } = useAuth();
   const [users, setUsers] = useState<User[] | null>(null);
+  const [total, setTotal] = useState(0);
   const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false); // one change at a time: no double-submits
+  const latestLoad = useRef(0);
 
   const [showForm, setShowForm] = useState(false);
   const [newEmail, setNewEmail] = useState("");
@@ -18,7 +21,15 @@ export default function UsersPage() {
   const [newRole, setNewRole] = useState<Role>("analyst");
 
   const load = useCallback(() => {
-    api.getUsers().then(setUsers, (err) => setError(errorMessage(err)));
+    const thisLoad = ++latestLoad.current;
+    api.getUsers().then(
+      (page) => {
+        if (thisLoad !== latestLoad.current) return; // a newer list is on its way
+        setUsers(page.items);
+        setTotal(page.total);
+      },
+      (err) => setError(errorMessage(err))
+    );
   }, []);
 
   useEffect(load, [load]);
@@ -26,13 +37,16 @@ export default function UsersPage() {
   /** Runs a change against the API, then reloads the list (the server is the source of truth). */
   const run = async (action: () => Promise<unknown>) => {
     setError(null);
+    setBusy(true);
     try {
       await action();
-      load();
       return true;
     } catch (err) {
       setError(errorMessage(err));
       return false;
+    } finally {
+      setBusy(false);
+      load();
     }
   };
 
@@ -103,7 +117,7 @@ export default function UsersPage() {
                 ))}
               </select>
             </div>
-            <button type="submit" className="btn-primary">
+            <button type="submit" className="btn-primary" disabled={busy}>
               Create User
             </button>
           </form>
@@ -136,7 +150,7 @@ export default function UsersPage() {
                     <select
                       aria-label={`Role for ${user.email}`}
                       value={user.role}
-                      disabled={isMe}
+                      disabled={isMe || busy}
                       onChange={(e) => void run(() => api.updateUser(user.id, { role: e.target.value as Role }))}
                     >
                       {ROLES.map((role) => (
@@ -149,21 +163,23 @@ export default function UsersPage() {
                   <td>
                     <span style={{ color: user.status === "active" ? "green" : "#999" }}>{user.status}</span>
                   </td>
-                  <td style={{ display: "flex", gap: 12 }}>
-                    <button
-                      className="btn-link"
-                      disabled={isMe}
-                      onClick={() =>
-                        void run(() =>
-                          api.updateUser(user.id, { status: user.status === "active" ? "disabled" : "active" })
-                        )
-                      }
-                    >
-                      {user.status === "active" ? "Disable" : "Enable"}
-                    </button>
-                    <button className="btn-link danger" disabled={isMe} onClick={() => handleDelete(user)}>
-                      Delete
-                    </button>
+                  <td>
+                    <div style={{ display: "flex", gap: 12 }}>
+                      <button
+                        className="btn-link"
+                        disabled={isMe || busy}
+                        onClick={() =>
+                          void run(() =>
+                            api.updateUser(user.id, { status: user.status === "active" ? "disabled" : "active" })
+                          )
+                        }
+                      >
+                        {user.status === "active" ? "Disable" : "Enable"}
+                      </button>
+                      <button className="btn-link danger" disabled={isMe || busy} onClick={() => handleDelete(user)}>
+                        Delete
+                      </button>
+                    </div>
                   </td>
                 </tr>
               );
@@ -172,7 +188,11 @@ export default function UsersPage() {
         </table>
       )}
 
-      {users?.length === 0 && <p className="muted">No users.</p>}
+      {users && total > users.length && (
+        <p className="muted">
+          Showing {users.length} of {total} users.
+        </p>
+      )}
     </div>
   );
 }

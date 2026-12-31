@@ -267,3 +267,18 @@ td select {
   width: auto;
   font-size: 13px;
 }
+
+.btn-link.row-title {
+  color: inherit;
+  text-align: left;
+  font: inherit;
+}
+
+.form-notice {
+  background: #eef5ff;
+  border-left: 3px solid #0066cc;
+  color: #234;
+  font-size: 13px;
+  padding: 8px 12px;
+  margin-bottom: 12px;
+}

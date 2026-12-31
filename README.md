@@ -3,7 +3,7 @@
 | Part | Status | Where |
 |---|---|---|
 | **1. Gmail Add-on: Malicious Email Scorer** | Implemented, deployed, tested in Gmail | [`part1-gmail-addon/`](part1-gmail-addon/README.md) · design: [`docs/DESIGN.md`](docs/DESIGN.md) |
-| **2. Secure Development: Backend** | Not started | — |
+| **2. Secure Development: Backend** | Implemented, tested (68 backend, 14 frontend unit, 15 end-to-end tests; mutation-checked; 64 live attack checks) | [`part2-penguwave/`](part2-penguwave/README.md) · threats: [`THREAT_MODEL.md`](part2-penguwave/THREAT_MODEL.md) |
 
 ## Part 1 in one minute
 
@@ -37,6 +37,23 @@ Gmail ─▶ Apps Script add-on ─┬─▶ rules (local)
   * Non-English emails overflowed the text model's 512-token limit.
   * MIME-encoded sender names (`=?UTF-8?B?…?=`) bypassed the display-name check.
 
+## Part 2 in one minute
+
+The PenguWave starter (React analyst portal, no backend) now has a **Python/FastAPI + SQLite**
+backend with layered OOP classes: routers → services → repositories, and one `AccessPolicy` class
+for authorization.
+
+* **Authentication:** argon2id hashes, an opaque server-side session in an `HttpOnly; Secure;
+  SameSite=Strict` cookie (revocable, never visible to JavaScript), idle and absolute expiry,
+  rate-limited login, and the same error for every failed login.
+* **Authorization:** checked on the server for every request. Admins manage users and see all
+  events. Everyone else sees only their own events (another user's event ID returns 404). Every
+  `/api/users` route returns 403 to non-admins. Strict schemas block mass assignment, and a role
+  change revokes that user's sessions.
+* **Starter fixes:** two XSS sinks (`innerHTML`, `dangerouslySetInnerHTML`), hard-coded passwords
+  shown in the UI and baked into the committed `dist/`, a password `console.log`, the token in
+  `localStorage`, and no role checks.
+
 ## Repository layout
 
 ```
@@ -48,6 +65,13 @@ part1-gmail-addon/
   models/                 ONNX models (int8) + export script output
   scripts/                model export / verification
   test/                   unit + golden tests
+part2-penguwave/
+  README.md               how to run, tech choices, authn/authz, fixes, production deployment
+  THREAT_MODEL.md         Task 1: threat thinking
+  backend/                FastAPI app (app/) + pytest suite (tests/)
+  frontend/               React + Vite SPA (starter, wired to the API)
+  data/mock_events.json   the 50 provided events
+  docs/api_contract.md    the provided API contract
 ```
 
 ## Quick start
@@ -60,4 +84,5 @@ cd part1-gmail-addon/model-service && npm install && npm test
 ```
 
 Full deployment steps (Cloud Run + Apps Script) are in the
-[Part 1 run guide](part1-gmail-addon/README.md#run-guide).
+[Part 1 run guide](part1-gmail-addon/README.md#run-guide). Part 2 run steps:
+[Part 2 README](part2-penguwave/README.md#how-to-run).

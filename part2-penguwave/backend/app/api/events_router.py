@@ -1,15 +1,20 @@
-from fastapi import APIRouter
+from typing import Annotated
+
+from fastapi import APIRouter, Query, Response
 
 from app.api.dependencies import CurrentUser, EventServiceDep
-from app.domain.enums import Severity
-from app.domain.schemas import Event
+from app.domain.schemas import Event, EventQuery
 
 router = APIRouter(prefix="/api/events", tags=["events"])
 
 
 @router.get("")
-def list_events(user: CurrentUser, events: EventServiceDep, severity: Severity | None = None) -> list[Event]:
-    return events.list_for(user, severity)
+def list_events(
+    user: CurrentUser, events: EventServiceDep, query: Annotated[EventQuery, Query()], response: Response
+) -> list[Event]:
+    page, total = events.list_for(user, query.severity, query.limit, query.offset)
+    response.headers["X-Total-Count"] = str(total)
+    return page
 
 
 @router.get("/{event_id}")
