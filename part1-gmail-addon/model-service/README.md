@@ -18,7 +18,7 @@ Runs two ONNX phishing classifiers with Transformers.js (onnxruntime-node):
 | `Project-Bastion/url-phishing-classifier` (int8, 86 MB) | each link URL: origin + path, tokens collapsed, no query (`url-input.mjs`) | P(phishing) |
 | `onnx-community/bert-small-phishing-ONNX` (int8, 29 MB) | subject + body (≤ 4,000 chars) | P(phishing) |
 
-Both were chosen on [`benchmark/`](benchmark/README.md). `fetch-models.mjs` downloads them from
+Both were chosen on the benchmark in [`benchmark/`](benchmark/README.md) (results: [`../MODELS.md`](../MODELS.md)). `fetch-models.mjs` downloads them from
 Hugging Face at pinned commits and checks every file against `models.sha256`. The Docker build runs
 it, and so should you before the tests.
 

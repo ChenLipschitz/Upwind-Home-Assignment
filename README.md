@@ -1,8 +1,10 @@
 # Upwind Security — Home Assignment
 
+**New here? Read [`START_HERE.md`](START_HERE.md)** for how to run and start everything.
+
 | Part | Status | Where |
 |---|---|---|
-| **1. Gmail Add-on: Malicious Email Scorer** | Implemented, deployed, tested in Gmail | [`part1-gmail-addon/`](part1-gmail-addon/README.md) · design: [`docs/DESIGN.md`](docs/DESIGN.md) |
+| **1. Gmail Add-on: Malicious Email Scorer** | Implemented, deployed, tested in Gmail | [`part1-gmail-addon/`](part1-gmail-addon/README.md) · models & benchmark: [`MODELS.md`](part1-gmail-addon/MODELS.md) · design: [`docs/DESIGN.md`](docs/DESIGN.md) |
 | **2. Secure Development: Backend** | Implemented, tested (88 backend, 17 frontend unit, 17 end-to-end tests; mutation-checked; 74 live attack checks) | [`part2-penguwave/`](part2-penguwave/README.md) · threats: [`THREAT_MODEL.md`](part2-penguwave/THREAT_MODEL.md) |
 
 ## Part 1 in one minute
@@ -14,7 +16,7 @@ Malicious), and explains it with the strongest signals.
 |---|---|
 | ![Phishing email scored Malicious 98/100](part1-gmail-addon/docs/screenshots/malicious-password-phish.png) | ![Google email scored Safe 17/100](part1-gmail-addon/docs/screenshots/safe-google-setup.png) |
 
-More screenshots and how to run it: [How to run the add-on](part1-gmail-addon/README.md#how-to-run-the-add-on).
+More screenshots and how to run it: [Part 1 README](part1-gmail-addon/README.md#how-to-run).
 
 Three layers feed one weighted feature vector:
 
@@ -23,8 +25,8 @@ Three layers feed one weighted feature vector:
 * **Threat intel:** Google Safe Browsing, URLhaus, and domain age via RDAP.
 * **Two small open-source models** on every email, served by our own Cloud Run service:
   `url-phishing-classifier` on each link and `bert-small-phishing` on the wording. Both were picked
-  on our own benchmark of transactional mail and current phishing (see Model selection in the Part 1
-  README).
+  on our own benchmark of transactional mail and current phishing. The models, how we chose them
+  and the full benchmark results: [`part1-gmail-addon/MODELS.md`](part1-gmail-addon/MODELS.md).
 
 The score is `100 · σ(−3 + Σ wᵢ·fᵢ)`, with overrides for the user's block/trust lists and threat-intel
 hits. Models get weight 2.0, so neither can flag an email on its own. They're uncalibrated: the text
@@ -69,13 +71,14 @@ for authorization.
 ## Repository layout
 
 ```
+START_HERE.md             how to run and start everything, both parts
 docs/DESIGN.md            design, research summary, weights rationale, change log
 part1-gmail-addon/
-  README.md               architecture, features, APIs, **run guide**, security, cost, limitations
+  README.md               architecture, APIs, features, limitations, screenshots
+  MODELS.md               the models, how we chose them, the benchmark and its results
+  DEPLOYMENT.md           tests, local model service, deployment, troubleshooting, cost
   addon/                  Apps Script add-on (clasp)
-  model-service/          Node + Transformers.js inference service (Docker / Cloud Run)
-  models/                 ONNX models (int8) + export script output
-  scripts/                model export / verification
+  model-service/          Node + Transformers.js inference service (Docker / Cloud Run), benchmark/
   test/                   unit + golden tests
 part2-penguwave/
   README.md               how to run, tech choices, authn/authz, fixes, production deployment
@@ -89,14 +92,5 @@ part2-penguwave/
 
 ## Quick start
 
-```bash
-cd part1-gmail-addon && npm test
-```
-```bash
-cd part1-gmail-addon/model-service && npm install && node fetch-models.mjs && npm test
-```
-
-**Using the add-on in Gmail** (deployed copy, or installing your own), with screenshots:
-[How to run the add-on](part1-gmail-addon/README.md#how-to-run-the-add-on). Full deployment steps
-(Cloud Run + Apps Script) are in the [Part 1 run guide](part1-gmail-addon/README.md#run-guide). Part 2 run steps:
-[Part 2 README](part2-penguwave/README.md#how-to-run).
+Step-by-step for both parts (try the deployed add-on, tests, local runs, Docker, deployment):
+[`START_HERE.md`](START_HERE.md).
