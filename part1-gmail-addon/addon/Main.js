@@ -19,12 +19,21 @@ function analyzeMessage_(e) {
   var ctx = { senderSeenBefore: wasSenderSeen(email.from && email.from.address, email.messageId) };
   var signals = lookupSignals(email);
   var features = {};
-  [Features.ruleFeatures(email, ctx), Features.intelFeatures(signals), Features.modelFeatures(signals.models)]
+  [Features.ruleFeatures(email, ctx), Features.intelFeatures(signals), Features.modelFeatures(signals.models, email)]
     .forEach(function (group) { Object.keys(group).forEach(function (k) { features[k] = group[k]; }); });
 
   var list = matchLists(email.from, settings);
-  var result = Scoring.scoreEmail(features, { listStatus: list.status, listEntry: list.entry, sensitivity: settings.sensitivity });
-  recordScan(email, result);
+  var result = Scoring.scoreEmail(features, {
+    listStatus: list.status,
+    listEntry: list.entry,
+    senderVerified: !!email.auth && email.auth.dmarc === 'pass',
+    sensitivity: settings.sensitivity,
+  });
+  try {
+    recordScan(email, result);
+  } catch (err) {
+    console.warn('Could not record the scan: ' + err); // bookkeeping must never block a verdict
+  }
   return {
     email: email,
     result: result,

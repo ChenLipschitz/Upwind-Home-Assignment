@@ -29,7 +29,7 @@ var Scoring = (function () {
     unknown_sender: { w: 0.5, group: 'Sender identity', label: 'First-time sender' },
     link_text_mismatch: { w: 1.5, group: 'Links', label: 'Link text vs. real destination' },
     suspicious_url: { w: 1.0, group: 'Links', label: 'Suspicious URL structure' },
-    url_model: { w: 2.0, group: 'Links', label: 'URL model (urlbert-tiny)' },
+    url_model: { w: 2.0, group: 'Links', label: 'URL model (url-phishing-classifier)' },
     new_domain: { w: 1.5, group: 'Links', label: 'Newly registered domain' },
     threat_intel: { w: 3.0, group: 'Links', label: 'Threat-intel blocklists' },
     pressure_language: { w: 0.8, group: 'Content', label: 'Pressure / credential language' },
@@ -60,7 +60,7 @@ var Scoring = (function () {
 
   /**
    * @param features { id: {value: 0..1 | null, evidence} }
-   * @param opts { listStatus: 'blocked'|'trusted'|null, listEntry, sensitivity }
+   * @param opts { listStatus: 'blocked'|'trusted'|null, listEntry, senderVerified (DMARC pass), sensitivity }
    */
   function scoreEmail(features, opts) {
     opts = opts || {};
@@ -86,17 +86,23 @@ var Scoring = (function () {
 
     var score = Math.round(100 * sigmoid(z));
     var overrides = [];
+    if (opts.listStatus === 'blocked') {
+      score = 100;
+      overrides.push('Set to 100: ' + (opts.listEntry || 'this sender') + ' is on your blocklist');
+    } else if (opts.listStatus === 'trusted' && !opts.senderVerified) {
+      // The trusted list matches the From header, which anyone can forge. Trust it only
+      // when DMARC proves the email really comes from that domain.
+      overrides.push('Not capped: ' + (opts.listEntry || 'this sender') +
+        ' is on your trusted list, but DMARC did not verify that this email comes from it');
+    } else if (opts.listStatus === 'trusted' && score > 20) {
+      score = 20;
+      overrides.push('Capped at 20: ' + (opts.listEntry || 'this sender') + ' is on your trusted list');
+    }
+    // Last, so no list entry can hide a known-malicious link.
     var intel = features.threat_intel;
     if (intel && intel.value === 1 && score < 90) {
       score = 90;
       overrides.push('Raised to 90: a link is on a threat-intelligence blocklist');
-    }
-    if (opts.listStatus === 'blocked') {
-      score = 100;
-      overrides.push('Set to 100: ' + (opts.listEntry || 'this sender') + ' is on your blocklist');
-    } else if (opts.listStatus === 'trusted' && score > 20) {
-      score = 20;
-      overrides.push('Capped at 20: ' + (opts.listEntry || 'this sender') + ' is on your trusted list');
     }
 
     contributions.sort(function (a, b) { return Math.abs(b.contribution) - Math.abs(a.contribution); });

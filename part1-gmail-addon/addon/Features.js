@@ -3,72 +3,19 @@
  * value null = "not evaluated" (missing data), never treated as "safe".
  * Pure functions, unit-tested in Node.
  */
-var Features = (function (Parse) {
-  var BRANDS = [
-    { name: 'PayPal', keywords: ['paypal'], domains: ['paypal.com', 'paypal.me', 'paypal-communication.com'] },
-    { name: 'Microsoft', keywords: ['microsoft', 'office365', 'outlook', 'onedrive', 'sharepoint'],
-      domains: ['microsoft.com', 'microsoftonline.com', 'office.com', 'office365.com', 'outlook.com', 'live.com',
-        'hotmail.com', 'sharepoint.com', 'onmicrosoft.com', 'onedrive.com', 'microsoft365.com'] },
-    { name: 'Google', keywords: ['google', 'gmail'], domains: ['google.com', 'gmail.com', 'googlemail.com', 'youtube.com', 'goo.gl', 'googleusercontent.com'] },
-    { name: 'Apple', keywords: ['apple', 'icloud', 'appleid'], domains: ['apple.com', 'icloud.com', 'me.com'] },
-    { name: 'Amazon', keywords: ['amazon', 'aws'], domains: ['amazon.com', 'amazon.co.uk', 'amazon.de', 'amazonaws.com', 'aws.amazon.com', 'amazonses.com', 'a2z.com'] },
-    { name: 'Netflix', keywords: ['netflix'], domains: ['netflix.com'] },
-    { name: 'Facebook', keywords: ['facebook', 'instagram', 'whatsapp', 'meta'], domains: ['facebook.com', 'facebookmail.com', 'instagram.com', 'whatsapp.com', 'meta.com'] },
-    { name: 'LinkedIn', keywords: ['linkedin'], domains: ['linkedin.com'] },
-    { name: 'Dropbox', keywords: ['dropbox'], domains: ['dropbox.com', 'dropboxmail.com'] },
-    { name: 'DocuSign', keywords: ['docusign'], domains: ['docusign.com', 'docusign.net'] },
-    { name: 'DHL', keywords: ['dhl'], domains: ['dhl.com', 'dhl.de'] },
-    { name: 'FedEx', keywords: ['fedex'], domains: ['fedex.com'] },
-    { name: 'UPS', keywords: ['ups'], domains: ['ups.com'] },
-    { name: 'Coinbase', keywords: ['coinbase'], domains: ['coinbase.com'] },
-    { name: 'Binance', keywords: ['binance'], domains: ['binance.com'] },
-    { name: 'MetaMask', keywords: ['metamask'], domains: ['metamask.io'] },
-    { name: 'Adobe', keywords: ['adobe'], domains: ['adobe.com'] },
-    { name: 'Zoom', keywords: ['zoom'], domains: ['zoom.us', 'zoom.com'] },
-    { name: 'Slack', keywords: ['slack'], domains: ['slack.com'] },
-    { name: 'GitHub', keywords: ['github'], domains: ['github.com', 'github.io'] },
-    { name: 'Okta', keywords: ['okta'], domains: ['okta.com', 'oktapreview.com'] },
-    { name: 'Chase', keywords: ['chase'], domains: ['chase.com'] },
-    { name: 'Wells Fargo', keywords: ['wellsfargo'], domains: ['wellsfargo.com'] },
-    { name: 'Bank of America', keywords: ['bankofamerica'], domains: ['bankofamerica.com', 'bofa.com'] },
-  ];
-
-  var FREEMAIL = ['gmail.com', 'googlemail.com', 'yahoo.com', 'outlook.com', 'hotmail.com', 'live.com', 'aol.com',
-    'icloud.com', 'me.com', 'proton.me', 'protonmail.com', 'gmx.com', 'gmx.de', 'mail.ru', 'yandex.ru', 'zoho.com'];
-
-  // Click-tracking / redirect domains of mainstream email platforms. Links through them
-  // legitimately differ from their visible text, and the URL model over-fires on them.
-  var KNOWN_INFRA = ['list-manage.com', 'mailchimp.com', 'mcusercontent.com', 'sendgrid.net', 'mandrillapp.com',
-    'hubspotlinks.com', 'hs-sites.com', 'mktoweb.com', 'mailgun.org', 'sparkpostmail.com', 'exacttarget.com',
-    'salesforce.com', 'safelinks.protection.outlook.com', 'google.com', 'microsoftonline.com', 'microsoft.com',
-    'zoom.us', 'linkedin.com', 'github.com', 'slack.com', 'notion.so', 'atlassian.net', 'substack.com'];
-
-  var SHORTENERS = ['bit.ly', 'tinyurl.com', 't.co', 'goo.gl', 'ow.ly', 'is.gd', 'buff.ly', 'rebrand.ly', 'cutt.ly',
-    'shorturl.at', 'tiny.cc', 'rb.gy', 't.ly', 's.id'];
-
-  var RISKY_TLDS = ['zip', 'mov', 'xyz', 'top', 'click', 'country', 'gq', 'tk', 'ml', 'cf', 'ga', 'work', 'support',
-    'rest', 'cam', 'icu', 'lol', 'monster', 'quest', 'sbs', 'cfd'];
-
-  var PRESSURE_PHRASES = [
-    // urgency
-    'urgent', 'immediately', 'within 24 hours', 'within 48 hours', 'act now', 'final notice', 'last warning',
-    'will be suspended', 'has been suspended', 'will be closed', 'permanently closed', 'expires today', 'as soon as possible',
-    // credentials / account
-    'verify your account', 'verify your identity', 'confirm your password', 'confirm your account', 'update your information',
-    'unusual activity', 'suspicious activity', 'unusual sign-in', 'security alert', 'reset your password', 'login to your account',
-    'sign in to your account', 'validate your', 'reactivate',
-    // money
-    'wire transfer', 'bank details', 'bank account', 'gift card', 'payment failed', 'overdue', 'outstanding invoice',
-    'bitcoin', 'crypto wallet', 'refund', 'keep this confidential',
-  ];
-
-  var EXECUTABLE_EXT = ['exe', 'scr', 'com', 'pif', 'bat', 'cmd', 'js', 'jse', 'vbs', 'vbe', 'wsf', 'wsh', 'hta', 'ps1',
-    'msi', 'jar', 'lnk', 'dll', 'cpl', 'reg', 'apk', 'app', 'dmg'];
-  var DISK_IMAGE_EXT = ['iso', 'img', 'vhd', 'vhdx'];
-  var HTML_EXT = ['html', 'htm', 'shtml', 'xhtml', 'svg'];
-  var MACRO_EXT = ['docm', 'dotm', 'xlsm', 'xltm', 'xlam', 'pptm', 'potm', 'ppsm'];
-  var ARCHIVE_EXT = ['zip', 'rar', '7z', 'tar', 'gz', 'cab'];
-  var DOCUMENT_EXT = ['pdf', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'txt', 'jpg', 'jpeg', 'png'];
+var Features = (function (Parse, Data) {
+  var BRANDS = Data.BRANDS;
+  var FREEMAIL = Data.FREEMAIL;
+  var KNOWN_INFRA = Data.KNOWN_INFRA;
+  var SHORTENERS = Data.SHORTENERS;
+  var RISKY_TLDS = Data.RISKY_TLDS;
+  var PRESSURE_PHRASES = Data.PRESSURE_PHRASES;
+  var EXECUTABLE_EXT = Data.EXECUTABLE_EXT;
+  var DISK_IMAGE_EXT = Data.DISK_IMAGE_EXT;
+  var HTML_EXT = Data.HTML_EXT;
+  var MACRO_EXT = Data.MACRO_EXT;
+  var ARCHIVE_EXT = Data.ARCHIVE_EXT;
+  var DOCUMENT_EXT = Data.DOCUMENT_EXT;
 
   function feature(value, evidence) {
     return { value: value, evidence: evidence || '' };
@@ -101,15 +48,22 @@ var Features = (function (Parse) {
     return brand.domains.some(function (d) { return registrable === d || Parse.registrableDomain(d) === registrable; });
   }
 
+  function anyBrandOwns(registrable) {
+    return BRANDS.some(function (brand) { return brandOwns(brand, registrable); });
+  }
+
   /**
    * Does this host imitate a known brand? → {value, reason} or null.
    * paypa1.com (homoglyph), paypai.com (edit distance), paypal-secure.com (brand + extra
    * words), paypal.com.verify.info (brand in a subdomain), xn--pypal-4ve.com (punycode).
+   * Brand words count only as whole hyphen-separated tokens: purchase.com is not "chase",
+   * zoominfo.com is not "zoom".
    */
   function brandImpersonation(host) {
     var reg = Parse.registrableDomain(host);
-    if (!reg || Parse.isIpHost(reg)) return null;
+    if (!reg || Parse.isIpHost(reg) || anyBrandOwns(reg)) return null;
     var sld = reg.split('.')[0];
+    var tokens = sld.split('-');
     var subLabels = host.slice(0, Math.max(0, host.length - reg.length - 1)).split(/[.-]/);
     var best = null;
     function consider(value, reason) {
@@ -117,11 +71,10 @@ var Features = (function (Parse) {
     }
     if (/(^|\.)xn--/.test(host)) consider(0.8, '"' + host + '" uses punycode (look-alike Unicode characters)');
     BRANDS.forEach(function (brand) {
-      if (brandOwns(brand, reg)) return;
       brand.keywords.forEach(function (kw) {
         if (kw.length < 4) {
           // Short brands (ups, aws) only count as an exact token match, to avoid noise.
-          if (sld.split('-').indexOf(kw) !== -1 && sld !== kw) {
+          if (tokens.indexOf(kw) !== -1 && sld !== kw) {
             consider(0.6, '"' + reg + '" includes the brand name "' + brand.name + '" but is not a ' + brand.name + ' domain');
           }
           return;
@@ -132,8 +85,10 @@ var Features = (function (Parse) {
           consider(0.9, '"' + reg + '" is one character away from ' + brand.name);
         } else if (sld !== kw && kw.length >= 8 && levenshtein(sld, kw) <= 2) {
           consider(0.7, '"' + reg + '" is spelled almost like ' + brand.name);
-        } else if (sld.indexOf(kw) !== -1) {
+        } else if (tokens.length > 1 && tokens.indexOf(kw) !== -1) {
           consider(0.8, '"' + reg + '" contains "' + kw + '" but is not a ' + brand.name + ' domain');
+        } else if (tokens.length > 1 && tokens.some(function (t) { return t !== kw && skeleton(t) === skeleton(kw); })) {
+          consider(1.0, '"' + reg + '" imitates ' + brand.name + ' with look-alike characters');
         } else if (sld === kw) {
           consider(0.8, '"' + reg + '" uses the ' + brand.name + ' name on a domain ' + brand.name + ' does not use');
         }
@@ -239,7 +194,8 @@ var Features = (function (Parse) {
       if (inList(l.host, KNOWN_INFRA)) {
         if (best.value < 0.3) best = feature(0.3, 'Link text shows ' + shown + ' but goes through ' + realReg + ' (a known mail-tracking service)');
       } else {
-        best = feature(1, 'Link text shows ' + shown + ' but the link goes to ' + realReg);
+        best = feature(1, 'Link text shows ' + shown + ' but the link goes to ' + realReg +
+          (l.via ? ' (hidden behind a ' + l.via + ' redirect)' : ''));
       }
     });
     return best;
@@ -362,11 +318,25 @@ var Features = (function (Parse) {
   }
 
   /**
-   * Model features from the model service. scores = { urls: [{url, p}], text: p }.
-   * Links on known mail/SaaS infrastructure are skipped: the URL model is not
-   * calibrated on them (e.g. tracking redirects score ~1.0).
+   * A link to a listed brand's own domain in an email DMARC proves comes from that brand
+   * (google.com linking to its c.gle). Only brands: any domain can pass DMARC, so "the sender
+   * links to itself" would also excuse an attacker's freshly registered domain.
    */
-  function modelFeatures(scores) {
+  function ownOrganizationLink(host, email) {
+    var from = email && email.from;
+    if (!from || !email.auth || email.auth.dmarc !== 'pass' || inList(from.domain, FREEMAIL)) return false;
+    var linkReg = Parse.registrableDomain(host);
+    var fromReg = Parse.registrableDomain(from.domain);
+    return BRANDS.some(function (b) { return brandOwns(b, fromReg) && brandOwns(b, linkReg); });
+  }
+
+  /**
+   * Model features from the model service. scores = { urls: [{url, p}], text: p }.
+   * Skipped for the URL model, which judges only the URL string: links whose string hides the
+   * destination (known mail/SaaS tracking redirects and shorteners score ~1.0 either way; the
+   * shortener rule covers those), and links on a verified brand sender's own domains.
+   */
+  function modelFeatures(scores, email) {
     if (!scores) {
       return {
         url_model: feature(null, 'ML model service unavailable'),
@@ -375,7 +345,8 @@ var Features = (function (Parse) {
     }
     var top = null;
     (scores.urls || []).forEach(function (u) {
-      if (inList(Parse.hostOf(u.url), KNOWN_INFRA)) return;
+      var host = Parse.hostOf(u.url);
+      if (inList(host, KNOWN_INFRA) || inList(host, SHORTENERS) || ownOrganizationLink(host, email)) return;
       if (!top || u.p > top.p) top = u;
     });
     return {
@@ -405,6 +376,9 @@ var Features = (function (Parse) {
     brandImpersonation: brandImpersonation,
     isFreemail: function (domain) { return inList(domain, FREEMAIL); },
   };
-})(typeof Parse !== 'undefined' ? Parse : require('./Parse.js'));
+})(
+  typeof Parse !== 'undefined' ? Parse : require('./Parse.js'),
+  typeof DetectionData !== 'undefined' ? DetectionData : require('./DetectionData.js')
+);
 
 if (typeof module !== 'undefined') module.exports = Features;

@@ -1,6 +1,6 @@
 // Normalized email objects, the same shape Extract.js produces in Apps Script.
-// `models` simulates the model-service output (urls: [{url, p}], text: p) using values the
-// real models produce for similar inputs (see scripts/prepare_models.py output).
+// `models` is the model-service output (urls: [{url, p}], text: p): the values the real models
+// (model-service/fetch-models.mjs) give for exactly these links and "subject\n\nbody" texts.
 
 const base = {
   messageId: 'm1',
@@ -33,7 +33,7 @@ module.exports = {
         link('https://bit.ly/3kTalks', 'Watch the talks'),
       ],
     },
-    models: { urls: [{ url: 'https://securityweekly.us1.list-manage.com/track/click?u=abc', p: 0.997 }, { url: 'https://bit.ly/3kTalks', p: 0.54 }], text: 0.11 },
+    models: { urls: [{ url: 'https://securityweekly.us1.list-manage.com/track/click?u=abc', p: 0.976 }, { url: 'https://bit.ly/3kTalks', p: 0.996 }], text: 0.009 },
   },
 
   githubReset: {
@@ -47,7 +47,7 @@ module.exports = {
       bodyText: "We heard that you lost your GitHub password. Use the following link to reset your password. If you don't use this link within 3 hours, it will expire.",
       links: [link('https://github.com/password_reset/abc123', 'https://github.com/password_reset/abc123')],
     },
-    models: { urls: [{ url: 'https://github.com/password_reset/abc123', p: 0.003 }], text: 0.92 },
+    models: { urls: [{ url: 'https://github.com/password_reset/abc123', p: 0 }], text: 0.973 },
   },
 
   paypalLookalike: {
@@ -61,7 +61,7 @@ module.exports = {
       bodyText: 'Dear customer, we noticed unusual activity. Verify your account within 24 hours or it will be closed.',
       links: [link('http://paypa1-secure-login.xyz/verify/account.php', 'www.paypal.com')],
     },
-    models: { urls: [{ url: 'http://paypa1-secure-login.xyz/verify/account.php', p: 1.0 }], text: 0.99 },
+    models: { urls: [{ url: 'http://paypa1-secure-login.xyz/verify/account.php', p: 1.0 }], text: 0.989 },
   },
 
   becFreemail: {
@@ -76,7 +76,7 @@ module.exports = {
       subject: 'Urgent request',
       bodyText: 'I need you to process an urgent wire transfer today. Our bank details have changed. Keep this confidential.',
     },
-    models: { urls: [], text: 0.965 },
+    models: { urls: [], text: 0.665 },
   },
 
   macroInvoice: {
@@ -90,7 +90,7 @@ module.exports = {
       bodyText: 'Please find the outstanding invoice attached. Enable editing to view.',
       attachments: [{ name: 'Invoice_4471.docm', contentType: 'application/vnd.ms-word.document.macroEnabled.12', size: 48211 }],
     },
-    models: { urls: [], text: 0.85 },
+    models: { urls: [], text: 0.97 },
   },
 
   teamLunch: {
@@ -102,6 +102,21 @@ module.exports = {
       subject: 'Lunch moved to 1pm',
       bodyText: 'Hi all, lunch on Thursday is moved to 1pm because of the product review.',
     },
-    models: { urls: [], text: 0.01 },
+    models: { urls: [], text: 0.003 },
+  },
+
+  googleSetup: {
+    // A real false positive (Malicious 60): DMARC-verified Google mail whose c.gle tracking link
+    // and transactional wording both made the models fire. Model values as the card showed them.
+    expected: { withModels: 'SAFE', modelsDown: 'SAFE' },
+    seen: false,
+    email: {
+      ...base,
+      from: { name: 'Google', address: 'no-reply@google.com', domain: 'google.com' },
+      subject: '✅ חן, finish setting up your Linux with Google',
+      bodyText: "חן, you're almost done setting Google up on your Linux. Take a minute to set up Google apps & settings on your new device. Finish setup. This email was sent to chenlipy@gmail.com because you recently signed into your Google Account on your Linux device.",
+      links: [link('https://c.gle/ANiao5qL1c8yW3X7kQ2b9vT0eR4uYzN1mP6sH8dF', 'Finish setup')],
+    },
+    models: { urls: [{ url: 'https://c.gle/ANiao5qL1c8yW3X7kQ2b9vT0eR4uYzN1mP6sH8dF', p: 0.997 }], text: 0.96 },
   },
 };

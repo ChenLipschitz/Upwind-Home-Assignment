@@ -64,3 +64,29 @@ test('RFC 2047 encoded display names are decoded before any check', () => {
   assert.equal(Parse.decodeMimeWords('=?ISO-8859-1?Q?Caf=E9?='), 'Café');
   assert.equal(Parse.decodeMimeWords('plain name'), 'plain name');
 });
+
+test('extractLinks unwraps redirectors to the real destination', () => {
+  const html = [
+    '<a href="https://www.google.com/url?q=https://evil.xyz/login&amp;sa=D">paypal.com</a>',
+    '<a href="https://eur01.safelinks.protection.outlook.com/?url=https%3A%2F%2Fevil.top%2Fa&amp;data=x">b</a>',
+    '<a href="https://urldefense.com/v3/__https://evil.icu/x__;!!abc$">c</a>',
+    '<a href="https://urldefense.proofpoint.com/v2/url?u=https-3A__evil.click_p&amp;d=x">d</a>',
+    '<a href="https://www.google.com/search?q=https://x.com">search</a>',
+  ].join('');
+  const links = Parse.extractLinks(html, 'https://www.google.com/url?q=https://evil.xyz/login&sa=D');
+  assert.deepEqual(links.map((l) => [l.href, l.host, l.via]), [
+    ['https://evil.xyz/login', 'evil.xyz', 'www.google.com'],
+    ['https://evil.top/a', 'evil.top', 'eur01.safelinks.protection.outlook.com'],
+    ['https://evil.icu/x', 'evil.icu', 'urldefense.com'],
+    ['https://evil.click/p', 'evil.click', 'urldefense.proofpoint.com'],
+    ['https://www.google.com/search?q=https://x.com', 'www.google.com', undefined], // not a redirector
+  ]); // the bare plain-text copy of the first link is not added twice
+});
+
+test('unwrapRedirect follows nested wrappers and keeps non-http targets wrapped', () => {
+  const inner = encodeURIComponent('https://www.google.com/url?q=https://evil.xyz');
+  assert.deepEqual(Parse.unwrapRedirect(`https://nam02.safelinks.protection.outlook.com/?url=${inner}`),
+    { href: 'https://evil.xyz', via: 'nam02.safelinks.protection.outlook.com' });
+  const js = 'https://www.google.com/url?q=javascript:alert(1)';
+  assert.deepEqual(Parse.unwrapRedirect(js), { href: js, via: null });
+});

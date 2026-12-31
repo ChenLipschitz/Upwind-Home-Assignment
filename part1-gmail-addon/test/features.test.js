@@ -124,3 +124,37 @@ test('display-name impersonation still fires when the name is MIME-encoded', () 
   const from = Parse.parseAddress('=?UTF-8?B?UGF5UGFsIFN1cHBvcnQ=?= <help@gmail.com>');
   assert.equal(rules({ from }).display_name_impersonation.value, 0.8);
 });
+
+test('brand impersonation: brand words only count as whole tokens, and brand-owned domains are clean', () => {
+  for (const host of ['zoominfo.com', 'purchase.com', 'metamask.io', 'googlegroups.com', 'chasecenter.com', 'pineapple.com', 'upstart.com']) {
+    assert.equal(imp(host), null, host);
+  }
+  assert.equal(imp('chase-alerts.com').value, 0.8);
+  assert.equal(imp('paypa1-secure.com').value, 1); // look-alike token
+  assert.equal(imp('login.paypal.com.zoominfo.com').value, 0.9); // brand in a subdomain still counts
+});
+
+test('a redirect-wrapped link is judged by its real destination', () => {
+  const Parse = require('../addon/Parse.js');
+  const links = Parse.extractLinks('<a href="https://www.google.com/url?q=https://evil.xyz/login">paypal.com</a>', '');
+  const f = rules({ links });
+  assert.equal(f.link_text_mismatch.value, 1);
+  assert.match(f.link_text_mismatch.evidence, /evil\.xyz.*www\.google\.com redirect/);
+  const m = Features.modelFeatures({ urls: [{ url: links[0].href, p: 0.97 }], text: 0.1 });
+  assert.equal(m.url_model.value, 0.97);
+});
+
+test('URL model skips a verified brand sender\'s own links, never an arbitrary domain\'s', () => {
+  const scores = { urls: [{ url: 'https://c.gle/ANiao5qL1c8yW3X7kQ2b9vT0', p: 0.997 }], text: 0.1 };
+  const google = { auth: { spf: 'pass', dkim: 'pass', dmarc: 'pass' }, from: { address: 'no-reply@google.com', domain: 'google.com' } };
+  assert.equal(Features.modelFeatures(scores, google).url_model.value, 0);
+  // Spoofed: same From, DMARC fails.
+  assert.equal(Features.modelFeatures(scores, { ...google, auth: { dmarc: 'fail' } }).url_model.value, 0.997);
+  // Any domain can pass DMARC: an attacker's own domain linking to itself still gets scored.
+  const attacker = { auth: { dmarc: 'pass' }, from: { address: 'x@account-review.com', domain: 'account-review.com' } };
+  const self = { urls: [{ url: 'https://account-review.com/login', p: 0.98 }], text: 0.1 };
+  assert.equal(Features.modelFeatures(self, attacker).url_model.value, 0.98);
+  // A brand sender linking elsewhere is scored too.
+  const elsewhere = { urls: [{ url: 'https://evil.xyz/login', p: 0.98 }], text: 0.1 };
+  assert.equal(Features.modelFeatures(elsewhere, google).url_model.value, 0.98);
+});

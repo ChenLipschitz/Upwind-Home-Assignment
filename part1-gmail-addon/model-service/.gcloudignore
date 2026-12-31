@@ -1,4 +1,5 @@
 node_modules/
 test.mjs
+benchmark/
 .gcloudignore
 cleanup-policy.json

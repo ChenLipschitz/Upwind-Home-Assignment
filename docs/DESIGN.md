@@ -110,7 +110,7 @@ review and tune.
 | 8 | Identity | First-time sender | rule | 0.5 | Not seen in this add-on's own scan history (a mailbox search would need the broad `gmail.readonly` scope) |
 | 9 | Links | Visible link text domain ≠ actual href domain | rule | 1.5 | |
 | 10 | Links | Suspicious URL structure | rule | 1.0 | Max over: raw IP host, `@` in URL, shortener, risky TLD, > 4 subdomains |
-| 11 | Links | **urlbert-tiny-v4-phishing**: max P(phishing) over links, skipping known mail/SaaS infrastructure | model | 2.0 | Deep scan only |
+| 11 | Links | **URL model** (urlbert-tiny-v4-phishing as planned; now `Project-Bastion/url-phishing-classifier`, see §14): max P(phishing) over links, skipping known mail/SaaS infrastructure | model | 2.0 | Deep scan only |
 | 12 | Links | Newly registered domain (< 30 days) | intel | 1.5 | RDAP |
 | 13 | Content | Urgency / credential / payment language | rule | 0.8 | Keyword count, scaled and capped at 1 |
 | 14 | Content | **bert-small-phishing**: P(phishing) on subject + body | model | 2.0 | Deep scan only |
@@ -151,8 +151,8 @@ score = round(100 · σ(z))      σ(z) = 1 / (1 + e^(−z))
 | Condition | Effect |
 |---|---|
 | Sender or domain on the user's **blocklist** | score = 100 |
-| Any URL flagged by **Safe Browsing or URLhaus** | score = max(score, 90) |
-| Sender or domain on the user's **allowlist** | score = min(score, 20), shown as "trusted by you" |
+| Sender or domain on the user's **allowlist**, and DMARC passes | score = min(score, 20), shown as "trusted by you" |
+| Any URL flagged by **Safe Browsing or URLhaus** | score = max(score, 90), applied last |
 
 **Verdict bands:** `0–29 Safe` · `30–59 Suspicious` · `60–100 Malicious`. The sensitivity setting (low,
 normal, high) moves the band thresholds by ±10.
@@ -218,7 +218,7 @@ Security tooling must not become an attack surface.
 | Malicious content rendered in the card (UI spoofing) | Card text widgets render a subset of HTML (`<a>`, `<b>`, `<font>`), so every email-derived string is HTML-escaped and truncated. The scan page renders results with `textContent`. |
 | Scan page abused or opened by others | `openLinkUrlPrefixes` allows only our web-app URL. The `scanId` is random and short-lived and only works for the user who created it. |
 | Supply chain (CDN script, model files) | Transformers.js and onnxruntime-web are pinned and checked with SRI (import-map `integrity`). Model weights are pinned to commits, exported by us, and checked against an acceptance set. A CSP meta tag isn't used: HtmlService injects Google's own scripts into the page, and a CSP would block them. |
-| Apps Script execution limits | Intel calls run in parallel (`UrlFetchApp.fetchAll`) and are cached 6 h per URL/domain. Any failure → "not evaluated". `UrlFetchApp` has no per-request timeout, so a slow API delays the card. |
+| Apps Script execution limits | Intel calls run in parallel (`UrlFetchApp.fetchAll`) and are cached 6 h per URL/domain. Any failure → "not evaluated". `fetchAll` fails as a whole on one network error, so the core signals (models, Safe Browsing) are then retried alone. `UrlFetchApp` has no per-request timeout, so a slow API delays the card. |
 
 ## 9. Related work and models (research summary)
 
@@ -315,6 +315,7 @@ Node.
 | `urlbert-tiny-v4-malicious-url-classifier` | `urlbert-tiny-v4-phishing-classifier` | The malicious-url model learned a dataset shortcut: any URL with `https://` or `www.` scores ~0.999 phishing (google.com included), while scheme-less phishing scores benign. Real email links always have a scheme. The phishing classifier (different training set) passes our acceptance set. `prepare_models.py` now fails on such a regression. |
 | Models weighted 2.5 | 2.0, links on known mail/SaaS infrastructure skipped | Both models over-fire on legitimate mail (tracking redirects 0.997, password-reset wording 0.92). At 2.0 a model needs a second signal to agree before it flags anything. |
 | — | Reassuring feature: DMARC pass for a non-freemail domain, −1.0 | Keeps legitimate transactional mail Safe despite phishing-like wording. |
+| `urlbert-tiny-v4-phishing-classifier` on the full URL | `Project-Bastion/url-phishing-classifier` on origin + path, tokens collapsed; skipped for shorteners and a DMARC-verified brand sender's own domains | A real Google email scored 60/Malicious: URL models fire on opaque tokens (`c.gle/ANiao5…` 0.996), not on phishing. Chosen on our own benchmark (`part1-gmail-addon/model-service/benchmark/`): AUROC 0.897 → 0.981, all phishing URLs caught. No text model beat bert-small, so it stays. Weights now come from Hugging Face at pinned commits (SHA-256 checked) instead of git + GitHub Pages. |
 | First-time sender via `GmailApp.search` | Our own scan history | The search needs the broad `gmail.readonly` scope. We keep least privilege (current message only). |
 | Hidden-text signal | Dropped | Every newsletter preheader uses hidden text. |
 | RDAP via rdap.org | Registry servers directly (IANA bootstrap snapshot, ~20 TLDs) | rdap.org rate-limited quickly (HTTP 429) and doesn't cover some TLDs. Direct servers can be allowlisted precisely in `urlFetchWhitelist`. |

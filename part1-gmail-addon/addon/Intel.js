@@ -4,12 +4,15 @@
  * Rules for this file:
  *  - We never request a URL from the email itself; we only send it to reputation APIs.
  *  - Every source is optional: a missing key or a failure means "not evaluated".
- *  - All requests for one email go out in parallel (UrlFetchApp.fetchAll).
+ *  - All requests for one email go out in parallel (UrlFetchApp.fetchAll). fetchAll throws
+ *    for the whole batch if one request hits a network error, so on failure the core
+ *    signals (models, Safe Browsing) are fetched again on their own.
  *  - Results are cached per URL/domain so re-opening an email costs no quota.
  */
 
 // RDAP servers by TLD, snapshot of https://data.iana.org/rdap/dns.json (2026-12).
-// Must stay in sync with urlFetchWhitelist in appsscript.json. Other TLDs → not evaluated.
+// Must stay in sync with urlFetchWhitelist in appsscript.json (test/intel.test.js checks it).
+// Other TLDs → not evaluated.
 var RDAP_SERVERS = {
   com: 'https://rdap.verisign.com/com/v1/',
   net: 'https://rdap.verisign.com/net/v1/',
@@ -38,6 +41,9 @@ var RDAP_SERVERS = {
 var INTEL_MAX_URLS = 20;
 var INTEL_MAX_DOMAINS = 5;
 var INTEL_CACHE_SECONDS = 6 * 60 * 60;
+// A Gmail add-on card must be built within 30 s. Retry the core signals only if the failed
+// batch failed fast (a DNS or connection error), not after a timeout that used up the time.
+var RETRY_IF_FAILED_WITHIN_MS = 8000;
 
 /**
  * All external lookups for one email, in a single parallel UrlFetchApp.fetchAll batch:
@@ -69,11 +75,15 @@ function lookupSignals(email) {
     if (keys.length) Object.assign(cached, cache.getAll(keys));
   });
   var pending = jobs.filter(function (j) { return !(j.cacheKey in cached); });
-  var responses = [];
-  try {
-    responses = pending.length ? UrlFetchApp.fetchAll(pending.map(function (j) { return j.request; })) : [];
-  } catch (err) {
-    console.warn('External lookups failed: ' + err); // e.g. host not in urlFetchWhitelist
+  var started = Date.now();
+  var responses = fetchAll_(pending);
+  if (!responses) {
+    // One unreachable best-effort source (an RDAP server, URLhaus) must not cost the email
+    // its models and Safe Browsing: retry just those, if there is time left.
+    var core = pending.filter(function (j) { return j.core; });
+    var retry = core.length && core.length < pending.length && Date.now() - started < RETRY_IF_FAILED_WITHIN_MS;
+    var coreResponses = retry ? fetchAll_(core) : null;
+    responses = pending.map(function (j) { return coreResponses && j.core ? coreResponses[core.indexOf(j)] : undefined; });
   }
   var fresh = {};
   pending.forEach(function (j, i) {
@@ -109,25 +119,43 @@ function lookupSignals(email) {
   return out;
 }
 
+/** UrlFetchApp.fetchAll for the given jobs → responses, or null if the batch failed. */
+function fetchAll_(jobs) {
+  if (!jobs.length) return [];
+  try {
+    return UrlFetchApp.fetchAll(jobs.map(function (j) { return j.request; }));
+  } catch (err) {
+    console.warn('External lookups failed: ' + err); // e.g. a timeout, or a host not in urlFetchWhitelist
+    return null;
+  }
+}
+
 /**
  * The ML model service (../model-service): URL model per link + text model on
  * subject and body. Results are cached per message in the user's own cache.
+ * Auth: the user's own Google ID token, so the service can tell users apart and revoke one.
+ * MODEL_SERVICE_KEY (the older shared key) is sent too only while it is still configured.
  */
 var MODEL_TEXT_MAX = 2000;
 function modelJob_(email, urls) {
   var base = getConfig('MODEL_SERVICE_URL');
   var key = getConfig('MODEL_SERVICE_KEY');
-  if (!base || !key) return null;
+  var idToken = identityToken_();
+  if (!base || (!key && !idToken)) return null;
+  var headers = {};
+  if (idToken) headers.Authorization = 'Bearer ' + idToken;
+  if (key) headers['X-Service-Key'] = key;
   var isProb = function (x) { return typeof x === 'number' && isFinite(x) && x >= 0 && x <= 1; };
   return {
     kind: 'models',
+    core: true,
     cache: CacheService.getUserCache(),
     cacheKey: 'ml:' + email.messageId,
     request: {
       url: base.replace(/\/$/, '') + '/score',
       method: 'post',
       contentType: 'application/json',
-      headers: { 'X-Service-Key': key },
+      headers: headers,
       muteHttpExceptions: true,
       payload: JSON.stringify({
         urls: urls,
@@ -143,15 +171,27 @@ function modelJob_(email, urls) {
   };
 }
 
+/** The user's OpenID Connect ID token (needs the openid scope), or null. */
+function identityToken_() {
+  try {
+    return ScriptApp.getIdentityToken() || null;
+  } catch (err) {
+    return null;
+  }
+}
+
 function safeBrowsingJob_(urls, key) {
   var sorted = urls.slice().sort();
   return {
     kind: 'reputation',
+    core: true,
     cacheKey: 'sb:' + digest_(sorted.join('\n')),
     request: {
-      url: 'https://safebrowsing.googleapis.com/v4/threatMatches:find?key=' + encodeURIComponent(key),
+      // Key in a header, not the query string, so it can't leak through URL-bearing errors or logs.
+      url: 'https://safebrowsing.googleapis.com/v4/threatMatches:find',
       method: 'post',
       contentType: 'application/json',
+      headers: { 'X-Goog-Api-Key': key },
       muteHttpExceptions: true,
       payload: JSON.stringify({
         client: { clientId: 'upwind-email-scorer', clientVersion: '1.0' },

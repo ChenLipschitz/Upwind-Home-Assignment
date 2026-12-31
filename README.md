@@ -3,7 +3,7 @@
 | Part | Status | Where |
 |---|---|---|
 | **1. Gmail Add-on: Malicious Email Scorer** | Implemented, deployed, tested in Gmail | [`part1-gmail-addon/`](part1-gmail-addon/README.md) · design: [`docs/DESIGN.md`](docs/DESIGN.md) |
-| **2. Secure Development: Backend** | Implemented, tested (68 backend, 14 frontend unit, 15 end-to-end tests; mutation-checked; 64 live attack checks) | [`part2-penguwave/`](part2-penguwave/README.md) · threats: [`THREAT_MODEL.md`](part2-penguwave/THREAT_MODEL.md) |
+| **2. Secure Development: Backend** | Implemented, tested (88 backend, 17 frontend unit, 17 end-to-end tests; mutation-checked; 74 live attack checks) | [`part2-penguwave/`](part2-penguwave/README.md) · threats: [`THREAT_MODEL.md`](part2-penguwave/THREAT_MODEL.md) |
 
 ## Part 1 in one minute
 
@@ -15,11 +15,13 @@ vector:
   display-name impersonation, link text vs. real destination, risky attachments, pressure language.
 * **Threat intel:** Google Safe Browsing, URLhaus, and domain age via RDAP.
 * **Two small open-source models** on every email, served by our own Cloud Run service:
-  `urlbert-tiny-v4-phishing-classifier` on each link and `bert-small-phishing` on the wording.
+  `url-phishing-classifier` on each link and `bert-small-phishing` on the wording. Both were picked
+  on our own benchmark of transactional mail and current phishing (see Model selection in the Part 1
+  README).
 
 The score is `100 · σ(−3 + Σ wᵢ·fᵢ)`, with overrides for the user's block/trust lists and threat-intel
 hits. Models get weight 2.0, so neither can flag an email on its own. They're uncalibrated: the text
-model rates a genuine GitHub password reset as 92% phishing.
+model rates a genuine GitHub password reset as 97% phishing.
 
 ```
 Gmail ─▶ Apps Script add-on ─┬─▶ rules (local)
@@ -31,6 +33,9 @@ Gmail ─▶ Apps Script add-on ─┬─▶ rules (local)
 **Findings along the way** (details in [`docs/DESIGN.md`](docs/DESIGN.md) §14–§15):
 * The commonly suggested `urlbert-tiny-v4-malicious-url-classifier` learned a dataset shortcut:
   `https://www.google.com` scores 99.9% phishing. We switched models and added an acceptance test.
+* URL models react to opaque tokens, not phishing: Google's own `c.gle` tracking link scored 99.6%,
+  and a real Google email came out Malicious. The fix was in what the model sees (origin and path,
+  tokens collapsed) and which links it judges, plus a better URL model chosen on our own benchmark.
 * Card add-ons can't run JavaScript in the browser. A click-to-scan popup can run the models in the
   browser but needs a click per email, so the models moved to a service to run on *every* email.
 * Two bugs found only in real Gmail testing, both fixed and covered by regression tests:
@@ -81,9 +86,10 @@ part2-penguwave/
 cd part1-gmail-addon && npm test
 ```
 ```bash
-cd part1-gmail-addon/model-service && npm install && npm test
+cd part1-gmail-addon/model-service && npm install && node fetch-models.mjs && npm test
 ```
 
-Full deployment steps (Cloud Run + Apps Script) are in the
-[Part 1 run guide](part1-gmail-addon/README.md#run-guide). Part 2 run steps:
+**Using the add-on in Gmail** (deployed copy, or installing your own), with screenshots:
+[How to run the add-on](part1-gmail-addon/README.md#how-to-run-the-add-on). Full deployment steps
+(Cloud Run + Apps Script) are in the [Part 1 run guide](part1-gmail-addon/README.md#run-guide). Part 2 run steps:
 [Part 2 README](part2-penguwave/README.md#how-to-run).

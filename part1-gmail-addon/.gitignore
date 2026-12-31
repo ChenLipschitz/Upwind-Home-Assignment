@@ -2,3 +2,5 @@ node_modules/
 .clasp.json
 .clasprc.json
 addon/Secrets.js
+# Model weights: fetched from Hugging Face by model-service/fetch-models.mjs (pinned + SHA-256)
+models/
