@@ -48,6 +48,19 @@ covers it). The full steps are in the [run guide](#run-guide):
 
 Taken in Gmail (right-to-left layout, so the add-on panel is on the left).
 
+**Malicious: a credential-phishing test email (98/100).**
+
+![A fake "Your password expires today" email scored 98/100, Malicious](docs/screenshots/malicious-password-phish.png)
+
+A test email we sent to ourselves: an "IT Helpdesk" password-expiry lure. Its link text shows
+`accounts.google.com`, but the link goes to `accounts-google.verify-session.top`. The
+card lists every reason:
+* the URL model scores the real destination 100% phishing-like;
+* the text model scores the wording 98% phishing-like;
+* the link text doesn't match where the link really goes;
+* "google" sits in a subdomain of an unrelated domain;
+* the email uses pressure wording ("within 24 hours", "expires today").
+
 **Safe: a real Google sign-in email (17/100).**
 
 ![A Google "finish setting up" email scored 17/100, Safe](docs/screenshots/safe-google-setup.png)
@@ -65,12 +78,19 @@ the model change (see [Model selection](#model-selection)).
 sender is DMARC-verified, and no rule, link or threat-intel signal agrees. A model can't flag an
 email on its own.
 
-**All signals: the full breakdown behind a score.**
+**All signals: the full breakdown behind a score** (the phishing email above).
 
-<img src="docs/screenshots/all-signals.png" alt="The All signals card: each signal's value times its weight" width="320">
+<img src="docs/screenshots/all-signals.png" alt="The All signals card for the phishing email: each signal's value times its weight" width="320">
 
-Every signal shows its value × weight. Positive contributions get a ⚠️ and reassuring ones a ✅.
-Signals that couldn't be checked are listed as "not evaluated", never as passed.
+Every signal shows its value × weight:
+* URL model 1.00 × 2 = 2
+* link text vs. destination 1.00 × 1.5 = 1.5
+* suspicious URL 0.90 × 1 = 0.9
+* text model 0.98 × 2 = 1.97
+* pressure language 0.67 × 0.8 = 0.53
+
+The score is 100 · σ(−3 + Σ). Positive contributions get a ⚠️ and reassuring ones a ✅. Signals
+that couldn't be checked are listed as "not evaluated", never as passed.
 
 ## Architecture
 
