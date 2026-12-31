@@ -3,7 +3,7 @@ from typing import Annotated
 from fastapi import APIRouter, Query, Response, status
 
 from app.api.dependencies import AdminUser, UserServiceDep
-from app.domain.schemas import Message, Page, UserCreate, UserOut, UserUpdate
+from app.domain.schemas import Message, Page, PasswordReset, UserCreate, UserOut, UserUpdate
 
 # Every route requires an admin (AdminUser dependency); others get 403, anonymous 401.
 router = APIRouter(prefix="/api/users", tags=["users"])
@@ -24,6 +24,11 @@ def create_user(body: UserCreate, actor: AdminUser, users: UserServiceDep) -> Us
 @router.patch("/{user_id}")
 def update_user(user_id: str, body: UserUpdate, actor: AdminUser, users: UserServiceDep) -> UserOut:
     return UserOut.model_validate(users.update(actor, user_id, body))
+
+
+@router.post("/{user_id}/password")
+def reset_password(user_id: str, body: PasswordReset, actor: AdminUser, users: UserServiceDep) -> UserOut:
+    return UserOut.model_validate(users.reset_password(actor, user_id, body))
 
 
 @router.delete("/{user_id}")

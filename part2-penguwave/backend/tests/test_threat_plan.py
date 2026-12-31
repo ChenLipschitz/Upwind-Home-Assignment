@@ -11,8 +11,8 @@ from app.config import Settings
 from app.domain.models import Session
 from app.domain.schemas import Event
 from app.main import create_app
-from app.repositories.event_repository import EventRepository
-from tests.conftest import ADMIN, ANALYST, PASSWORDS, VIEWER, sqlite_only
+from app.repositories.event_repository import InMemoryEventRepository
+from tests.conftest import ADMIN, ANALYST, PASSWORDS, VIEWER, create_ready_user, sqlite_only
 
 EVENTS = json.loads(Settings(_env_file=None).events_file.read_text())
 
@@ -72,7 +72,7 @@ def test_row_04_someone_elses_event_looks_exactly_like_a_missing_one(analyst):
 def test_row_05_admin_demoted_on_two_devices_loses_access_on_both(admin, app):
     """An admin is demoted while signed in on two devices. → Both old sessions lose access immediately."""
     second = {"email": "admin2@penguwave.io", "password": "second-admin-pass", "role": "admin"}
-    admin2_id = admin.post("/api/users", json=second).json()["id"]
+    admin2_id = create_ready_user(app, admin, second)
     laptop, phone = TestClient(app), TestClient(app)
     for device in (laptop, phone):
         assert device.post("/api/auth/login", json={"email": second["email"], "password": second["password"]}).status_code == 200
@@ -98,18 +98,15 @@ def test_row_06_logout_and_expiry_end_the_token_and_remove_the_session(app, admi
     assert session_count(app) == before - 2  # both rows are gone, not just refused
 
 
-class HtmlEvents(EventRepository):
-    EVENT = Event(
-        id="evt-html", timestamp="2025-02-18T10:00:00Z", severity="HIGH",
-        title='<img src=x onerror="alert(1)">', description="<script>alert(document.cookie)</script>",
-        assetHostname="<b>host</b>", assetIp="10.0.0.1", sourceIp="10.0.0.2", tags=("<i>x</i>",), userId="usr-002",
-    )
+EVENT_HTML = Event(
+    id="evt-html", timestamp="2025-02-18T10:00:00Z", severity="HIGH",
+    title='<img src=x onerror="alert(1)">', description="<script>alert(document.cookie)</script>",
+    assetHostname="<b>host</b>", assetIp="10.0.0.1", sourceIp="10.0.0.2", tags=("<i>x</i>",), userId="usr-002",
+)
 
-    def list(self):
-        return [self.EVENT]
 
-    def get(self, event_id):
-        return self.EVENT if event_id == self.EVENT.id else None
+def HtmlEvents() -> InMemoryEventRepository:
+    return InMemoryEventRepository([EVENT_HTML])
 
 
 def test_row_07_html_in_an_event_is_served_as_inert_data(settings):
@@ -179,7 +176,8 @@ def test_row_12_no_secrets_in_responses_even_when_the_database_fails(admin, app,
     """An admin lists users or the database returns an error. → Responses contain no password hashes,
     tokens, stack traces or SQL details."""
     listed = admin.get("/api/users").text
-    assert "argon2" not in listed and "password" not in listed and "token" not in listed
+    assert "argon2" not in listed and "token" not in listed
+    assert '"password"' not in listed and "password_hash" not in listed  # only must_change_password
 
     with app.state.container.database.session() as db:
         db.execute(text("CREATE TRIGGER fail_sessions BEFORE INSERT ON sessions BEGIN SELECT RAISE(ABORT, 'disk on fire'); END"))

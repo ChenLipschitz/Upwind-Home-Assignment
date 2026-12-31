@@ -1,6 +1,6 @@
 from datetime import UTC, datetime
 
-from sqlalchemy import DateTime, Enum, ForeignKey, String, TypeDecorator
+from sqlalchemy import Boolean, DateTime, Enum, ForeignKey, String, TypeDecorator, false
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 from app.domain.enums import Role, UserStatus
@@ -38,6 +38,8 @@ class User(Base):
         Enum(UserStatus, native_enum=False, validate_strings=True, create_constraint=True, name="ck_users_status")
     )
     created_at: Mapped[datetime] = mapped_column(UTCDateTime())
+    # Set when an admin chose the password (create, reset); cleared when the user picks their own.
+    must_change_password: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
 
     @property
     def is_active(self) -> bool:

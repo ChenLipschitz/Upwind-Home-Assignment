@@ -5,7 +5,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 
-from app.api import auth_router, events_router, users_router
+from app.api import auth_router, events_router, health_router, users_router
 from app.api.error_handlers import ErrorHandlers
 from app.api.middleware import BodySizeLimitMiddleware, OriginCheckMiddleware, SecurityHeadersMiddleware
 from app.config import Settings
@@ -44,6 +44,6 @@ def create_app(settings: Settings | None = None, events: EventRepository | None 
     app.add_middleware(BodySizeLimitMiddleware, max_bytes=settings.max_body_bytes)
     app.add_middleware(OriginCheckMiddleware, allowed_origins=settings.allowed_origins)
     app.add_middleware(SecurityHeadersMiddleware)
-    for module in (auth_router, events_router, users_router):
+    for module in (auth_router, events_router, users_router, health_router):
         app.include_router(module.router)
     return app

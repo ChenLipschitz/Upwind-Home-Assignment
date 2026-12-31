@@ -12,7 +12,7 @@ router = APIRouter(prefix="/api/events", tags=["events"])
 def list_events(
     user: CurrentUser, events: EventServiceDep, query: Annotated[EventQuery, Query()], response: Response
 ) -> list[Event]:
-    page, total = events.list_for(user, query.severity, query.limit, query.offset)
+    page, total = events.list_for(user, query.severity, query.q, query.limit, query.offset)
     response.headers["X-Total-Count"] = str(total)
     return page
 

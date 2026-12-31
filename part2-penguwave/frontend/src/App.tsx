@@ -4,6 +4,7 @@ import Navbar from "./components/Navbar";
 import LoginModal from "./components/LoginModal";
 import EventsPage from "./pages/EventsPage";
 import UsersPage from "./pages/UsersPage";
+import ChangePasswordPage from "./pages/ChangePasswordPage";
 import NotFound from "./pages/NotFound";
 import { useAuth } from "./auth/AuthContext";
 import { ADMIN_ONLY_NOTICE, IDLE_WARNING } from "./notices";
@@ -46,10 +47,13 @@ function App() {
             </p>
           )}
           {user === undefined && <p className="muted">Loading…</p>}
-          {user && (
+          {/* The server answers 403 to everything else until an admin-chosen password is replaced. */}
+          {user?.must_change_password && <ChangePasswordPage forced />}
+          {user && !user.must_change_password && (
             <Routes>
               <Route path="/" element={<Navigate to="/events" replace />} />
               <Route path="/events" element={<EventsPage />} />
+              <Route path="/account/password" element={<ChangePasswordPage />} />
               <Route
                 path="/users"
                 element={

@@ -9,7 +9,8 @@ BACKEND_DIR = Path(__file__).resolve().parent.parent
 class Settings(BaseSettings):
     """All runtime configuration, read from environment variables prefixed with PENGUWAVE_."""
 
-    model_config = SettingsConfigDict(env_prefix="PENGUWAVE_", env_file=".env", extra="ignore")
+    # env_ignore_empty: an empty variable (docker compose passes "" for an unset one) means "not set".
+    model_config = SettingsConfigDict(env_prefix="PENGUWAVE_", env_file=".env", extra="ignore", env_ignore_empty=True)
 
     database_url: str = f"sqlite:///{BACKEND_DIR / 'penguwave.db'}"
     events_file: Path = BACKEND_DIR.parent / "data" / "mock_events.json"
@@ -28,6 +29,12 @@ class Settings(BaseSettings):
     max_body_bytes: int = 16_384
 
     login_max_attempts: int = 5
+    # Device cookies (OWASP): a browser that logged in to an account before keeps its own login
+    # limit, so strangers exhausting the per-account limit can't lock the owner out. The secret
+    # signs them; unset = random per process, so a restart only makes browsers "new" again.
+    device_cookie_name: str = "pw_device"
+    device_cookie_days: int = 90
+    device_cookie_secret: SecretStr | None = None
     # Oldest sessions are ended beyond this many per user, so logins can't pile up rows forever.
     max_sessions_per_user: int = 10
     login_window_seconds: int = 300

@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useLocation } from "react-router-dom";
-import { api, ApiError } from "../api";
-import type { SecurityEvent } from "../types";
+import { api, ApiError, EVENTS_PAGE_SIZE, type Page } from "../api";
+import type { SecurityEvent, Severity } from "../types";
 
 const severityColor = (s: string) => {
   if (s === "HIGH") return "red";
@@ -9,48 +9,79 @@ const severityColor = (s: string) => {
   return "green";
 };
 
+// Wait this long after the last keystroke before searching, so typing doesn't send a request per key.
+const SEARCH_DEBOUNCE_MS = 300;
+
 export default function EventsPage() {
-  const [events, setEvents] = useState<SecurityEvent[] | null>(null);
-  const [total, setTotal] = useState(0);
+  const [page, setPage] = useState<Page<SecurityEvent> | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState("");
+  const [query, setQuery] = useState(""); // the search term actually sent (debounced)
   const [severityFilter, setSeverityFilter] = useState("ALL");
+  const [offset, setOffset] = useState(0);
+  const [exporting, setExporting] = useState(false);
   const [selected, setSelected] = useState<SecurityEvent | null>(null);
   const detailRef = useRef<HTMLDivElement>(null);
+  const latestLoad = useRef(0);
   // Set when another page sent us here, e.g. a non-admin who opened /users.
   const redirectNotice = (useLocation().state as { notice?: string } | null)?.notice;
 
+  const severity = severityFilter === "ALL" ? undefined : (severityFilter as Severity);
+
   useEffect(() => {
-    // The server returns only the events this user may see (all for admins, own for others).
-    api.getEvents().then(
-      (page) => {
-        setEvents(page.items);
-        setTotal(page.total);
+    const timer = setTimeout(() => {
+      setQuery(search.trim());
+      setOffset(0);
+    }, SEARCH_DEBOUNCE_MS);
+    return () => clearTimeout(timer);
+  }, [search]);
+
+  useEffect(() => {
+    // Search, severity and paging run on the server, which only ever returns the events this
+    // user may see (all for admins, their own for others), so results cover every visible event.
+    const thisLoad = ++latestLoad.current;
+    api.getEvents({ q: query || undefined, severity, offset }).then(
+      (result) => {
+        if (thisLoad !== latestLoad.current) return; // a newer search is on its way
+        setPage(result);
+        setError(null);
       },
-      (err) => setError(err instanceof ApiError ? err.message : "Failed to load events")
+      (err) => {
+        if (thisLoad === latestLoad.current) setError(err instanceof ApiError ? err.message : "Failed to load events");
+      }
     );
-  }, []);
+  }, [query, severity, offset]);
 
-  const filtered = useMemo(() => {
-    const term = search.toLowerCase();
-    return (events ?? []).filter((e) => {
-      const matchesSearch =
-        e.title.toLowerCase().includes(term) ||
-        e.description.toLowerCase().includes(term) ||
-        e.assetHostname.toLowerCase().includes(term);
-      const matchesSeverity = severityFilter === "ALL" || e.severity === severityFilter;
-      return matchesSearch && matchesSeverity;
-    });
-  }, [events, search, severityFilter]);
+  const events = page?.items ?? null;
+  const total = page?.total ?? 0;
 
-  // A selection hidden by the current search or filter closes the detail panel.
-  const selectedEvent = selected && filtered.includes(selected) ? selected : null;
+  // A selection that isn't on the current page of results closes the detail panel.
+  const selectedEvent = selected && events?.some((e) => e.id === selected.id) ? selected : null;
 
   useEffect(() => {
     // The panel renders below the table: bring it into view and move keyboard focus to it.
     detailRef.current?.scrollIntoView?.({ behavior: "smooth", block: "start" });
     detailRef.current?.focus();
   }, [selectedEvent]);
+
+  const exportEvents = async () => {
+    setExporting(true);
+    try {
+      const all = await api.getAllEvents({ q: query || undefined, severity });
+      const blob = new Blob([JSON.stringify(all, null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "penguwave_events_export.json";
+      a.click();
+      // Revoking right away can cancel the download in some browsers.
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Export failed");
+    } finally {
+      setExporting(false);
+    }
+  };
 
   return (
     <div className="page-container">
@@ -73,7 +104,10 @@ export default function EventsPage() {
         <select
           aria-label="Filter by severity"
           value={severityFilter}
-          onChange={(e) => setSeverityFilter(e.target.value)}
+          onChange={(e) => {
+            setSeverityFilter(e.target.value);
+            setOffset(0);
+          }}
           style={{ width: 140 }}
         >
           <option value="ALL">All Severities</option>
@@ -86,17 +120,12 @@ export default function EventsPage() {
       {/* Plain JSX: React escapes the search term (the starter injected it as HTML). */}
       {search && (
         <p>
-          Showing results for: <strong>{search}</strong> ({filtered.length} events)
+          Showing results for: <strong>{search}</strong>
+          {query === search.trim() && page ? ` (${total} events)` : ""}
         </p>
       )}
 
       {error && <p className="form-error" role="alert">{error}</p>}
-      {events && total > events.length && (
-        <p className="muted">
-          Showing the newest {events.length} of {total} events. Search, filter and export cover
-          these {events.length}.
-        </p>
-      )}
       {!events && !error && <p className="muted">Loading events…</p>}
 
       {events && (
@@ -111,7 +140,7 @@ export default function EventsPage() {
             </tr>
           </thead>
           <tbody>
-            {filtered.map((event) => (
+            {events.map((event) => (
               <tr key={event.id} onClick={() => setSelected(event)} style={{ cursor: "pointer" }}>
                 <td style={{ color: severityColor(event.severity), fontWeight: 600 }}>
                   {event.severity}
@@ -137,24 +166,35 @@ export default function EventsPage() {
         </table>
       )}
 
-      {events && filtered.length === 0 && <p className="muted">No events found.</p>}
+      {events && events.length === 0 && <p className="muted">No events found.</p>}
+
+      {events && total > 0 && (
+        <div style={{ marginTop: 12, display: "flex", gap: 12, alignItems: "center" }}>
+          <span className="muted">
+            {offset + 1}–{offset + events.length} of {total}
+          </span>
+          <button
+            type="button"
+            disabled={offset === 0}
+            onClick={() => setOffset(Math.max(0, offset - EVENTS_PAGE_SIZE))}
+          >
+            Previous
+          </button>
+          <button
+            type="button"
+            disabled={offset + events.length >= total}
+            onClick={() => setOffset(offset + EVENTS_PAGE_SIZE)}
+          >
+            Next
+          </button>
+        </div>
+      )}
 
       {events && (
         <div style={{ marginTop: 12 }}>
-          <button
-            onClick={() => {
-              const blob = new Blob([JSON.stringify(filtered, null, 2)], { type: "application/json" });
-              const url = URL.createObjectURL(blob);
-              const a = document.createElement("a");
-              a.href = url;
-              a.download = "penguwave_events_export.json";
-              a.click();
-              // Revoking right away can cancel the download in some browsers.
-              setTimeout(() => URL.revokeObjectURL(url), 1000);
-            }}
-            style={{ fontSize: 13 }}
-          >
-            Export Events (JSON)
+          {/* Every matching event, not just this page. */}
+          <button onClick={() => void exportEvents()} disabled={exporting || total === 0} style={{ fontSize: 13 }}>
+            {exporting ? "Exporting…" : "Export Events (JSON)"}
           </button>
         </div>
       )}

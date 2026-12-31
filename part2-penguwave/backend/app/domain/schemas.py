@@ -31,6 +31,19 @@ class UserUpdate(RequestModel):
     status: UserStatus | None = None
 
 
+class PasswordChange(RequestModel):
+    """A user changing their own password: proves they know the current one."""
+
+    current_password: str = Field(min_length=1, max_length=PASSWORD_MAX)
+    new_password: str = Field(min_length=PASSWORD_MIN, max_length=PASSWORD_MAX)
+
+
+class PasswordReset(RequestModel):
+    """An admin setting a temporary password; the user must replace it at their next login."""
+
+    password: str = Field(min_length=PASSWORD_MIN, max_length=PASSWORD_MAX)
+
+
 class UserOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -38,6 +51,7 @@ class UserOut(BaseModel):
     email: str
     role: Role
     status: UserStatus
+    must_change_password: bool
 
 
 class LoginResponse(BaseModel):
@@ -53,6 +67,8 @@ class Page(RequestModel):
 
 class EventQuery(Page):
     severity: Severity | None = None
+    # Searched server-side (title, description, asset hostname), so it covers every visible event.
+    q: str | None = Field(default=None, max_length=200)
 
 
 class Message(BaseModel):

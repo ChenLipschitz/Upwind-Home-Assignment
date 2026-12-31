@@ -24,7 +24,7 @@ export default defineConfig({
     {
       command: `rm -f ${database} ${database}-wal ${database}-shm && ../backend/.venv/bin/python -m app`,
       cwd: '../backend',
-      url: `http://127.0.0.1:${API_PORT}/api/auth/me`,
+      url: `http://127.0.0.1:${API_PORT}/api/health`,
       reuseExistingServer: false,
       env: {
         PENGUWAVE_PORT: String(API_PORT),

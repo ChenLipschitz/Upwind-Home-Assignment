@@ -2,7 +2,7 @@ from app.domain.enums import Severity
 from app.domain.errors import NotFoundError
 from app.domain.models import User
 from app.domain.schemas import Event
-from app.repositories.event_repository import EventRepository
+from app.repositories.event_repository import EventFilter, EventRepository
 from app.security.access_policy import AccessPolicy
 from app.services.audit_log import AuditLog
 
@@ -13,14 +13,13 @@ class EventService:
         self._policy = policy
         self._audit = audit
 
-    def list_for(self, user: User, severity: Severity | None, limit: int, offset: int) -> tuple[list[Event], int]:
-        """One page of the events this user may see, plus the total count of them."""
-        visible = [
-            event
-            for event in self._events.list()
-            if self._policy.can_view_event(user, event) and (severity is None or event.severity == severity)
-        ]
-        return visible[offset : offset + limit], len(visible)
+    def list_for(
+        self, user: User, severity: Severity | None, search: str | None, limit: int, offset: int
+    ) -> tuple[list[Event], int]:
+        """One page of the matching events this user may see, plus how many match in total. The
+        owner restriction is part of the repository query, so search and paging never see others'."""
+        where = EventFilter(owner_id=self._policy.event_owner_filter(user), severity=severity, search=search or None)
+        return self._events.find(where, limit, offset)
 
     def get_for(self, user: User, event_id: str) -> Event:
         event = self._events.get(event_id)

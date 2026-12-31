@@ -15,4 +15,8 @@ class AccessPolicy:
             raise ForbiddenError()
 
     def can_view_event(self, user: User, event: Event) -> bool:
-        return user.is_admin or event.userId == user.id
+        return self.event_owner_filter(user) in (None, event.userId)
+
+    def event_owner_filter(self, user: User) -> str | None:
+        """The owner a user's event queries are restricted to: None (everyone's) for admins."""
+        return None if user.is_admin else user.id

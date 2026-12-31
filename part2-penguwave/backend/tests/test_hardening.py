@@ -18,9 +18,10 @@ from app.config import Settings
 from app.domain.enums import Role, UserStatus
 from app.repositories.user_repository import UserRepository
 from app.main import create_app
+from app.security.device_cookie import DeviceCookies
 from app.services.rate_limiter import LoginRateLimiter
 from app.services.user_service import UserService
-from tests.conftest import ADMIN, ANALYST, PASSWORDS, sqlite_only
+from tests.conftest import ADMIN, ANALYST, PASSWORDS, create_ready_user, sqlite_only
 
 
 @contextmanager
@@ -66,9 +67,59 @@ def test_strangers_cannot_lock_a_user_out_with_a_few_attempts():
     assert limiter.try_acquire("admin@x.io", "10.0.0.7")  # ...the real admin's is not
 
 
+def lock_account_from_many_ips(app, email: str) -> None:
+    """Strangers on enough IPs to exhaust the per-account limit (conftest: 3 per client, 12 per account)."""
+    limiter = app.state.container.limiter
+    for n in range(12):
+        assert limiter.try_acquire(email, f"10.66.0.{n}")
+    assert not limiter.try_acquire(email, "10.66.1.1")
+
+
+def test_strangers_on_many_ips_cannot_lock_out_a_browser_that_logged_in_before(app):
+    owner = TestClient(app)
+    assert owner.post("/api/auth/login", json={"email": ANALYST, "password": PASSWORDS[ANALYST]}).status_code == 200
+    assert owner.post("/api/auth/logout").status_code == 200  # the device cookie survives logout
+    lock_account_from_many_ips(app, ANALYST)
+
+    new_browser = TestClient(app)
+    assert new_browser.post("/api/auth/login", json={"email": ANALYST, "password": PASSWORDS[ANALYST]}).status_code == 429
+    assert owner.post("/api/auth/login", json={"email": ANALYST, "password": PASSWORDS[ANALYST]}).status_code == 200
+
+
+def test_device_cookie_is_scoped_signed_and_rate_limited(app, settings):
+    browser = TestClient(app)
+    login = browser.post("/api/auth/login", json={"email": ADMIN, "password": PASSWORDS[ADMIN]})
+    device = next(c for c in login.headers.get_list("set-cookie") if c.startswith(f"{settings.device_cookie_name}="))
+    assert "HttpOnly" in device and "SameSite=strict" in device and "Path=/api/auth/login" in device
+    assert ANALYST.split("@")[0] not in device and ADMIN.split("@")[0] not in device  # names no account
+
+    # A device cookie is only valid for the account it was issued for...
+    lock_account_from_many_ips(app, ANALYST)
+    assert browser.post("/api/auth/login", json={"email": ANALYST, "password": PASSWORDS[ANALYST]}).status_code == 429
+    # ...a forged or garbled one counts as none (and never breaks the request)...
+    for forged in ("abc.def", "no-dot", "." * 3):
+        stranger = TestClient(app, cookies={settings.device_cookie_name: forged})
+        assert stranger.post("/api/auth/login", json={"email": ANALYST, "password": "nope-nope"}).status_code == 429
+    # ...and a trusted device still gets only the per-client number of guesses.
+    for _ in range(3):
+        assert browser.post("/api/auth/login", json={"email": ADMIN, "password": "nope-nope"}).status_code == 401
+    assert browser.post("/api/auth/login", json={"email": ADMIN, "password": PASSWORDS[ADMIN]}).status_code == 429
+
+
+def test_device_cookie_signer():
+    cookies = DeviceCookies(b"k" * 32)
+    issued = cookies.issue("Admin@X.io")
+    assert cookies.device_for(issued, "admin@x.io") == issued.split(".")[0]
+    assert DeviceCookies(b"other-secret").device_for(issued, "admin@x.io") is None
+    nonce = issued.split(".")[0]
+    for bad in (None, "", issued + "0", f"{nonce}.é", "é.é", f"{nonce}."):
+        assert cookies.device_for(bad, "admin@x.io") is None, bad
+    assert cookies.device_for(issued, "someone-else@x.io") is None
+
+
 def test_two_admins_demoting_each_other_at_once_leave_one_admin(admin, app):
     second = {"email": "admin2@penguwave.io", "password": "second-admin-pass", "role": "admin"}
-    admin2_id = admin.post("/api/users", json=second).json()["id"]
+    admin2_id = create_ready_user(app, admin, second)
     admin2 = TestClient(app)
     admin2.post("/api/auth/login", json={"email": second["email"], "password": second["password"]})
 
@@ -251,6 +302,21 @@ def test_database_file_is_readable_by_its_owner_only(settings, app):
     assert os.stat(database_file).st_mode & 0o777 == 0o600
 
 
+@sqlite_only
+def test_sqlite_wal_and_shm_files_are_owner_only_too(settings):
+    """WAL mode writes recent pages (password hashes included) to -wal/-shm files, which SQLite
+    creates with the database file's permissions. Under a usual umask they must still be 0600."""
+    database_file = settings.database_url.removeprefix("sqlite:///")
+    old_umask = os.umask(0o022)
+    try:
+        with TestClient(create_app(settings)) as client:  # lifespan: schema + seed
+            assert client.post("/api/auth/login", json={"email": ADMIN, "password": PASSWORDS[ADMIN]}).status_code == 200
+            for path in (database_file, f"{database_file}-wal", f"{database_file}-shm"):
+                assert os.stat(path).st_mode & 0o777 == 0o600, path
+    finally:
+        os.umask(old_umask)
+
+
 def test_racing_change_and_delete_of_one_user_never_return_500(admin, app):
     victim = admin.post("/api/users", json={"email": "racer@penguwave.io", "password": "racer-password-1", "role": "analyst"}).json()["id"]
     second = TestClient(app)
@@ -298,3 +364,18 @@ def test_login_and_me_tell_the_app_the_idle_limit(client, settings):
     assert login.headers["x-session-idle-seconds"] == expected
     assert client.get("/api/auth/me").headers["x-session-idle-seconds"] == expected
     assert client.get("/api/auth/session").status_code == 404  # no background-polling endpoint
+
+
+def test_health_needs_no_session_and_no_database(client, app, monkeypatch):
+    def no_db():
+        raise AssertionError("health opened a database session")
+
+    monkeypatch.setattr(app.state.container.database, "session", no_db)
+    response = client.get("/api/health")
+    assert (response.status_code, response.json()) == (200, {"status": "ok"})
+
+
+def test_empty_seed_password_variables_mean_unset(monkeypatch):
+    """docker compose passes "" for a password left out of .env: that must generate one, not fail."""
+    monkeypatch.setenv("PENGUWAVE_SEED_ADMIN_PASSWORD", "")
+    assert Settings(_env_file=None).seed_admin_password is None

@@ -140,6 +140,41 @@ for role, uid in [("viewer", "usr-003")]:
         check(f"{role}: {m} {p} -> 403", s == 403, str(s))
     viewer_tok = tok
 
+# Server-side search stays inside the owner filter (the term matches other users' events too)
+term = next(w for e in EVENTS for w in e["title"].split()
+            if len(w) > 3 and len({x["userId"] for x in EVENTS if w.lower() in x["title"].lower()}) > 1)
+s, js, h, _ = req("GET", f"/api/events?q={term}", cookie=viewer_tok)
+foreign = [e["id"] for e in js or [] if e["userId"] != "usr-003"]
+check(f"viewer: search '{term}' returns only own events", s == 200 and not foreign, f"{s} {foreign}")
+own_total = sum(1 for e in EVENTS if e["userId"] == "usr-003"
+                and any(term.lower() in e[f].lower() for f in ("title", "description", "assetHostname")))
+check("viewer: search total counts only own events", h.get("x-total-count") == str(own_total), h.get("x-total-count"))
+s, *_ = req("GET", "/api/events?q=" + "x" * 201, cookie=viewer_tok)
+check("Oversized search term -> 400", s == 400, str(s))
+
+# Password lifecycle: admin-chosen passwords must be replaced; only admins reset others'
+s, *_ = req("POST", "/api/users/usr-002/password", {"password": "reset-by-viewer-1"}, cookie=viewer_tok)
+check("viewer: reset someone's password -> 403", s == 403, str(s))
+s, js, *_ = req("POST", "/api/users", {"email": "probe-new@penguwave.io", "password": "chosen-by-admin-1", "role": "admin"}, cookie=admin)
+check("Admin-created user must change password", s == 201 and js["must_change_password"] is True, f"{s} {js}")
+s, js, h, _ = req("POST", "/api/auth/login", {"email": "probe-new@penguwave.io", "password": "chosen-by-admin-1"})
+new_tok = re.search(r"pw_session=([^;]+)", h["_set_cookie_all"][0]).group(1) if s == 200 else None
+gated = [p for m, p in [("GET", "/api/events"), ("GET", "/api/users"), ("DELETE", "/api/users/usr-002")]
+         if req(m, p, cookie=new_tok)[0] != 403]
+check("Pending password change: data and admin routes -> 403", s == 200 and not gated, f"{s} {gated}")
+s, *_ = req("POST", "/api/auth/password", {"current_password": "wrong-wrong-1", "new_password": "probe-own-password"}, cookie=new_tok)
+check("Password change with wrong current password -> 400", s == 400, str(s))
+s, js, *_ = req("POST", "/api/auth/password", {"current_password": "chosen-by-admin-1", "new_password": "probe-own-password"}, cookie=new_tok)
+check("Password change clears the gate", s == 200 and req("GET", "/api/users", cookie=new_tok)[0] == 200, str(s))
+s, *_ = req("POST", "/api/auth/password", {"current_password": "probe-own-password", "new_password": "x"}, cookie=new_tok)
+check("Password change enforces the 12-character policy", s == 400, str(s))
+new_id = next(u["id"] for u in req("GET", "/api/users", cookie=admin)[1] if u["email"] == "probe-new@penguwave.io")
+s, js, _, text = req("POST", f"/api/users/{new_id}/password", {"password": "probe-temporary-1"}, cookie=admin)
+check("Admin reset: forces a change, ends sessions, echoes no password",
+      s == 200 and js["must_change_password"] is True and "probe-temporary-1" not in text
+      and req("GET", "/api/auth/me", cookie=new_tok)[0] == 401, f"{s} {js}")
+req("DELETE", f"/api/users/{new_id}", cookie=admin)
+
 # Mass assignment / input validation
 for body, label in [({"email": "m@x.io", "password": "mass-assign-pass", "role": "viewer", "id": "usr-001"}, "id"),
                     ({"email": "m@x.io", "password": "mass-assign-pass", "role": "viewer", "status": "disabled"}, "status"),

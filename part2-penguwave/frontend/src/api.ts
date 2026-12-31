@@ -1,4 +1,4 @@
-import type { Role, SecurityEvent, User, UserStatus } from "./types";
+import type { Role, SecurityEvent, Severity, User, UserStatus } from "./types";
 
 export class ApiError extends Error {
   readonly status: number;
@@ -18,6 +18,15 @@ export interface Page<T> {
 
 // The API's largest page. With more rows than this, the page says how many are not shown.
 const PAGE_SIZE = 500;
+/** Rows per page of the events table. */
+export const EVENTS_PAGE_SIZE = 50;
+
+export interface EventQuery {
+  q?: string;
+  severity?: Severity;
+  limit?: number;
+  offset?: number;
+}
 
 /**
  * Thin client for the PenguWave API. Requests are same-origin (`/api`, proxied by Vite in dev and by
@@ -72,13 +81,43 @@ class ApiClient {
   }
 
 
-  /** One page of the events this user may see, and how many they may see in total. */
-  getEvents() {
-    return this.requestPage<SecurityEvent>("/api/events");
+  /**
+   * One page of the events this user may see that match the search and severity, and how many
+   * match in total. Search, filter and paging all run on the server, over every visible event.
+   */
+  getEvents(query: EventQuery = {}) {
+    const params = new URLSearchParams({ limit: String(query.limit ?? EVENTS_PAGE_SIZE), offset: String(query.offset ?? 0) });
+    if (query.q) params.set("q", query.q);
+    if (query.severity) params.set("severity", query.severity);
+    return this.requestPage<SecurityEvent>(`/api/events?${params}`);
+  }
+
+  /** Every matching event (for export), fetched in the API's largest pages. */
+  async getAllEvents(query: Omit<EventQuery, "limit" | "offset"> = {}) {
+    const all: SecurityEvent[] = [];
+    for (;;) {
+      const page = await this.getEvents({ ...query, limit: PAGE_SIZE, offset: all.length });
+      all.push(...page.items);
+      if (!page.items.length || all.length >= page.total) return all;
+    }
+  }
+
+  /** The user's own change. The server ends their other sessions and keeps this one. */
+  changePassword(currentPassword: string, newPassword: string) {
+    return this.request<User>(
+      "POST",
+      "/api/auth/password",
+      { current_password: currentPassword, new_password: newPassword }
+    );
+  }
+
+  /** Admin: a temporary password the user must replace at next login; ends their sessions. */
+  resetPassword(id: string, password: string) {
+    return this.request<User>("POST", `/api/users/${encodeURIComponent(id)}/password`, { password });
   }
 
   getUsers() {
-    return this.requestPage<User>("/api/users");
+    return this.requestPage<User>(`/api/users?limit=${PAGE_SIZE}`);
   }
 
   createUser(user: { email: string; password: string; role: Role }) {
@@ -98,7 +137,7 @@ class ApiClient {
   }
 
   private async requestPage<T>(path: string): Promise<Page<T>> {
-    const { data, response } = await this.send<T[]>("GET", `${path}?limit=${PAGE_SIZE}`);
+    const { data, response } = await this.send<T[]>("GET", path);
     return { items: data, total: Number(response.headers.get("X-Total-Count") ?? data.length) };
   }
 

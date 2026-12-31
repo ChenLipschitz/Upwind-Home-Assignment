@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import EventsPage from "./EventsPage";
 import type { SecurityEvent } from "../types";
@@ -18,12 +18,19 @@ const hostile: SecurityEvent = {
   userId: "usr-002",
 };
 
+const getEvents = vi.fn((query?: unknown) => Promise.resolve({ items: [hostile], total: 1, query }));
+
 vi.mock("../api", () => ({
-  api: { getEvents: () => Promise.resolve({ items: [hostile], total: 1 }) },
+  api: { getEvents: (query: unknown) => getEvents(query) },
   ApiError: class extends Error {},
+  EVENTS_PAGE_SIZE: 50,
 }));
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  getEvents.mockClear();
+  vi.useRealTimers();
+});
 
 describe("EventsPage renders untrusted text as text", () => {
   it("never turns event fields or the search term into HTML", async () => {
@@ -45,5 +52,31 @@ describe("EventsPage renders untrusted text as text", () => {
     // Every payload is visible as literal text, and none became an element or ran.
     expect(container.querySelector("img, script, svg, b, i, u, #injected")).toBeNull();
     expect((window as unknown as { __pwned?: number }).__pwned).toBeUndefined();
+  });
+});
+
+describe("EventsPage searches on the server", () => {
+  it("sends the search (debounced) and the severity to the API, starting again at the first page", async () => {
+    vi.useFakeTimers();
+    render(
+      <MemoryRouter>
+        <EventsPage />
+      </MemoryRouter>
+    );
+    await act(async () => {});
+    expect(getEvents).toHaveBeenLastCalledWith({ q: undefined, severity: undefined, offset: 0 });
+
+    fireEvent.change(screen.getByPlaceholderText("Search events..."), { target: { value: "s" } });
+    fireEvent.change(screen.getByPlaceholderText("Search events..."), { target: { value: "ssh " } });
+    expect(getEvents).toHaveBeenCalledTimes(1); // nothing sent while typing
+    await act(async () => {
+      vi.advanceTimersByTime(300);
+    });
+    expect(getEvents).toHaveBeenCalledTimes(2);
+    expect(getEvents).toHaveBeenLastCalledWith({ q: "ssh", severity: undefined, offset: 0 });
+
+    fireEvent.change(screen.getByLabelText("Filter by severity"), { target: { value: "HIGH" } });
+    await act(async () => {});
+    expect(getEvents).toHaveBeenLastCalledWith({ q: "ssh", severity: "HIGH", offset: 0 });
   });
 });

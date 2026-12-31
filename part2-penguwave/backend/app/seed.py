@@ -51,6 +51,8 @@ class Seeder:
                         role=role,
                         status=status,
                         created_at=datetime.now(UTC),
+                        # A generated password was printed to a console or log: replace it at first login.
+                        must_change_password=not configured,
                     )
                 )
         if generated:

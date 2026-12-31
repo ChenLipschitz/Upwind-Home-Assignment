@@ -20,8 +20,11 @@ class SessionRepository:
     def delete(self, token_hash: str) -> None:
         self._session.execute(delete(Session).where(Session.token_hash == token_hash))
 
-    def delete_for_user(self, user_id: str) -> None:
-        self._session.execute(delete(Session).where(Session.user_id == user_id))
+    def delete_for_user(self, user_id: str, except_token_hash: str | None = None) -> None:
+        statement = delete(Session).where(Session.user_id == user_id)
+        if except_token_hash is not None:
+            statement = statement.where(Session.token_hash != except_token_hash)
+        self._session.execute(statement)
 
     def keep_newest(self, user_id: str, keep: int) -> None:
         """Ends the user's oldest sessions beyond `keep`."""

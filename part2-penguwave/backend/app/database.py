@@ -1,11 +1,16 @@
 import os
 from collections.abc import Iterator
 from contextlib import contextmanager
+from pathlib import Path
 
-from sqlalchemy import create_engine, event
+from alembic import command
+from alembic.config import Config as AlembicConfig
+from sqlalchemy import create_engine, event, inspect
 from sqlalchemy.orm import Session, sessionmaker
 
-from app.domain.models import Base
+MIGRATIONS_DIR = Path(__file__).resolve().parent / "migrations"
+# The schema that Base.metadata.create_all built before migrations existed.
+BASELINE_REVISION = "0001"
 
 
 class Database:
@@ -31,10 +36,28 @@ class Database:
         cursor.close()
 
     def create_schema(self) -> None:
-        Base.metadata.create_all(self._engine)
+        """Brings the database to the newest schema with the Alembic migrations in migrations/."""
+        self._restrict_sqlite_files()
+        config = AlembicConfig()
+        config.set_main_option("script_location", str(MIGRATIONS_DIR))
+        with self._engine.begin() as connection:
+            config.attributes["connection"] = connection
+            tables = set(inspect(connection).get_table_names())
+            if "users" in tables and "alembic_version" not in tables:
+                command.stamp(config, BASELINE_REVISION)  # made by create_all, before migrations existed
+            command.upgrade(config, "head")
+
+    def _restrict_sqlite_files(self) -> None:
+        """Password hashes inside: owner-only, not world-readable. The database file must be 0600
+        before the first connection, because SQLite gives the -wal and -shm files it creates the
+        database file's permissions (they hold recent writes, hashes included)."""
         database_file = self._engine.url.database
-        if self._engine.url.get_backend_name() == "sqlite" and database_file and database_file != ":memory:":
-            os.chmod(database_file, 0o600)  # password hashes inside: owner-only, not world-readable
+        if self._engine.url.get_backend_name() != "sqlite" or not database_file or database_file == ":memory:":
+            return
+        os.close(os.open(database_file, os.O_CREAT | os.O_WRONLY, 0o600))
+        for path in (database_file, f"{database_file}-wal", f"{database_file}-shm"):
+            if os.path.exists(path):  # files left by an older version or a crash
+                os.chmod(path, 0o600)
 
     @contextmanager
     def session(self) -> Iterator[Session]:

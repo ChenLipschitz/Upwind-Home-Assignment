@@ -80,3 +80,13 @@ def admin(login) -> TestClient:
 @pytest.fixture
 def analyst(login) -> TestClient:
     return login(ANALYST)
+
+
+def create_ready_user(app: FastAPI, admin: TestClient, user: dict) -> str:
+    """Creates a user through the admin API and marks their password as their own, as if they had
+    already replaced the admin-chosen one. Returns the new user's id."""
+    response = admin.post("/api/users", json=user)
+    assert response.status_code == 201, response.text
+    with app.state.container.database.session() as db:
+        db.execute(text("UPDATE users SET must_change_password = false WHERE id = :id"), {"id": response.json()["id"]})
+    return response.json()["id"]

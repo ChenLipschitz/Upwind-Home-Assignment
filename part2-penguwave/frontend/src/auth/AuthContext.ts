@@ -10,6 +10,8 @@ export interface AuthState {
   idleWarning: boolean;
   login: (email: string, password: string) => Promise<void>;
   logout: () => Promise<void>;
+  /** Replaces the user's password (throws ApiError on a wrong current one) and updates `user`. */
+  changePassword: (currentPassword: string, newPassword: string) => Promise<void>;
 }
 
 export const AuthContext = createContext<AuthState | null>(null);

@@ -1,7 +1,10 @@
+import secrets
+
 from app.config import Settings
 from app.database import Database
 from app.repositories.event_repository import EventRepository, JsonEventRepository
 from app.security.access_policy import AccessPolicy
+from app.security.device_cookie import DeviceCookies
 from app.services.password_hasher import PasswordHasher
 from app.services.rate_limiter import LoginRateLimiter
 
@@ -17,3 +20,5 @@ class Container:
         self.policy = AccessPolicy()
         self.hasher = PasswordHasher()
         self.limiter = LoginRateLimiter(settings.login_max_attempts, settings.login_window_seconds)
+        secret = settings.device_cookie_secret
+        self.device_cookies = DeviceCookies(secret.get_secret_value().encode() if secret else secrets.token_bytes(32))

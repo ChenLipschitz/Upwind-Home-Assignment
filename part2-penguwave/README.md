@@ -39,8 +39,12 @@ docker compose up --build   # then open http://localhost:8080
 
 * Only **front** is published, on `127.0.0.1:8080`. **back** and **db** are reachable on the
   internal Docker network only.
-* The demo users' generated passwords are printed once by the backend: `docker compose logs back`.
-  Set `PENGUWAVE_SEED_DEMO_USERS=false` in `.env` to start with no users at all.
+* Demo users are off by default. To get them, set `PENGUWAVE_SEED_DEMO_USERS=true` and the three
+  `PENGUWAVE_SEED_*_PASSWORD` values (12+ characters) in `.env`. A password you leave empty is
+  generated and printed to `docker compose logs back`, where the log keeps it, and that user must
+  replace it at first login.
+* The backend applies the database migrations on every start. A `pgdata` volume from before
+  migrations existed is adopted (stamped at the baseline) and upgraded in place; no data is lost.
 * nginx overwrites `X-Forwarded-For` with the real client address, and the backend trusts that
   header only from nginx's fixed address (`172.28.0.10`). So login limits and audit logs see the real
   client, and nobody can fake an IP.
@@ -81,7 +85,7 @@ npm install
 npm run dev                 # http://localhost:5173
 ```
 
-Run the tests (68 backend tests; 14 frontend unit tests, lint and type-check):
+Run the tests (88 backend tests; 17 frontend unit tests, lint and type-check):
 
 ```bash
 cd part2-penguwave/backend && .venv/bin/pytest
@@ -90,7 +94,7 @@ cd part2-penguwave/backend && .venv/bin/pytest
 cd part2-penguwave/frontend && npm test && npm run lint && npm run build
 ```
 
-The backend suite also runs against Postgres, the database the Docker setup uses (2 SQLite-only tests
+The backend suite also runs against Postgres, the database the Docker setup uses (3 SQLite-only tests
 are skipped):
 
 ```bash
@@ -136,10 +140,12 @@ backend/app/
   config.py             Settings: every option, from PENGUWAVE_* env vars
   container.py          Container: long-lived objects (Database, EventRepository, AccessPolicy,
                         PasswordHasher, LoginRateLimiter), built once per app
-  database.py           Database: engine + one transaction per request (commit, or roll back on error)
+  database.py           Database: engine + one transaction per request (commit, or roll back on error);
+                        on startup, applies the Alembic migrations (adopting databases made before them)
+  migrations/           Alembic: env.py + versions/ (0001 initial schema, 0002 must_change_password)
   domain/
     enums.py            Role, UserStatus, Severity
-    models.py           ORM tables: User, Session (token hash, idle/absolute expiry)
+    models.py           ORM tables: User (with must_change_password), Session (token hash, idle/absolute expiry)
     schemas.py          API shapes. Requests forbid unknown fields; UserOut has no password field
     errors.py           AppError → ValidationError 400, AuthenticationError 401, ForbiddenError 403,
                         NotFoundError 404, ConflictError 409, RateLimitedError 429
@@ -147,18 +153,22 @@ backend/app/
                         guards inside its UPDATE/DELETE, so check and write are one atomic statement
                         (UserService decides which guards apply)
     user_repository.py, session_repository.py
-    event_repository.py EventRepository (abstract) + JsonEventRepository
+    event_repository.py EventRepository (abstract, find(EventFilter) with the owner filter in the
+                        query) + InMemoryEventRepository + JsonEventRepository
   services/             Business logic, no HTTP
-    auth_service.py     AuthService: login / authenticate / logout
-    user_service.py     UserService: CRUD + "don't lock yourself out" rules
+    auth_service.py     AuthService: login / authenticate / change own password / logout
+    user_service.py     UserService: CRUD, password reset + "don't lock yourself out" rules
     event_service.py    EventService: what a user may see
     password_hasher.py  PasswordHasher (argon2id, dummy hash for constant time, capped concurrency)
-    rate_limiter.py     LoginRateLimiter (atomic sliding window per account+client, account, client)
+    rate_limiter.py     LoginRateLimiter (atomic sliding window per account+client, account, client,
+                        or per device for a browser with a device cookie)
     audit_log.py        AuditLog: who changed which account, when, and whether it succeeded
   security/
     access_policy.py    AccessPolicy: all authorization rules in one class
+    device_cookie.py    DeviceCookies: signed per-account cookie that exempts known browsers from lockout
   api/
-    dependencies.py     Builds request-scoped services; get_current_user; require_admin
+    dependencies.py     Builds request-scoped services; get_signed_in_user, get_current_user (refuses a
+                        pending password change); require_admin
     *_router.py         Thin HTTP layer: parse → call service → return schema
     error_handlers.py   Every error becomes {"error": "..."}; no stack traces or echoed input
     middleware.py       SecurityHeadersMiddleware, OriginCheckMiddleware (CSRF),
@@ -205,7 +215,11 @@ does today.
    limit. Over a limit, the answer is **429** and no password check runs. Limits, per 5 minutes:
    5 per account from one client, 20 per account in total, 20 per client. So a stranger can't lock a
    real user (or the last admin) out with a handful of bad attempts. A successful login clears that
-   account's counters and gives back its slot in the client's counter.
+   account's counters and gives back its slot in the client's counter. It also sets a **device
+   cookie** (OWASP pattern: HttpOnly, path `/api/auth/login`, signed for that account, kept on
+   logout). A browser presenting one gets its own limit of 5 and skips the per-account counter, so
+   strangers on many IPs who exhaust the account's 20 still can't lock out its owner. Set
+   `PENGUWAVE_DEVICE_COOKIE_SECRET` to keep device cookies valid across restarts.
 2. The password is checked with argon2id. Unknown email, wrong password and disabled account all get
    the same `401 Invalid email or password` and take the same time, so nobody can learn which accounts
    exist.
@@ -232,7 +246,15 @@ does today.
    for 5 minutes, it sends one `/me` so the server's idle clock agrees; an idle tab sends nothing.
    When the user returns to the tab, one `/me` (at most once a minute) catches a session the server
    ended meanwhile, for example a user an admin disabled.
-7. `POST /api/auth/logout` deletes the session row and clears the cookie. A copied token stops
+7. **Passwords an admin chose must be replaced.** A user an admin created, or whose password an admin
+   reset, has `must_change_password` set: until they choose their own with
+   `POST /api/auth/password {current_password, new_password}`, every route except `/me`, `/logout`
+   and that one answers **403** *"Change your password to continue"*, and the app shows only the
+   change form. Any user can change their password from the **Change password** page. The change
+   needs the current password (wrong → 400; guesses count against the login limits, so a stolen
+   session can't be used to brute-force it), and it ends **every other session** of that user while
+   keeping this one. Demo users with *generated* (printed) passwords must change them too.
+8. `POST /api/auth/logout` deletes the session row and clears the cookie. A copied token stops
    working right away; our tests check this. The UI only shows "signed out" once the server has
    confirmed; if the request fails it says so and stays signed in, so a reload can't silently bring
    the session back.
@@ -261,21 +283,29 @@ UX; calling the API directly gets the same answer. Rules live in
 
 | Endpoint | admin | analyst / viewer | logged out |
 |---|---|---|---|
-| `GET /api/auth/me`, `POST /api/auth/logout` | ✔ | ✔ | 401 |
-| `GET /api/events` | all 50 | **only events with `userId` = their id** | 401 |
+| `GET /api/health` (container healthcheck, no session, no DB) | ✔ | ✔ | ✔ |
+| `GET /api/auth/me`, `POST /api/auth/logout`, `POST /api/auth/password` (own password) | ✔ | ✔ | 401 |
+| `GET /api/events?q=&severity=&limit=&offset=` | all 50 | **only events with `userId` = their id** (search and totals too) | 401 |
 | `GET /api/events/{id}` | any | their own; someone else's → **404** | 401 |
-| `GET/POST/PATCH/DELETE /api/users…` | ✔ | **403** | 401 |
+| `GET/POST/PATCH/DELETE /api/users…`, `POST /api/users/{id}/password` (reset) | ✔ | **403** | 401 |
+| any route but `/me`, `/logout`, `/password`, while `must_change_password` | 403 | 403 | 401 |
 
-* **No access to other users' data:** the event list is filtered on the server by owner. Asking for
+* **No access to other users' data:** the event list is filtered on the server by owner, **inside the
+  repository query** (`EventFilter.owner_id`, taken from `AccessPolicy.event_owner_filter`, never from
+  the client). Search, severity, paging and `X-Total-Count` all run within that filter, so a search
+  can't reveal how many of someone else's events match. Asking for
   another user's event by ID returns the same 404 as an ID that doesn't exist, so IDs can't be
   probed. The users API is admin-only.
 * **No unauthorized actions:** the `AdminUser` dependency guards every `/api/users` route. Request
   schemas accept only `email/password/role` on create and `role/status` on update. Unknown fields,
   roles outside `admin|analyst|viewer` and statuses outside `active|disabled` get 400. Nobody can set
   their own `id` or `status`, or change their password hash.
-* **Safety rules in `UserService`:** an admin can't change or delete their own account, and the last
-  active admin can't be removed. A changed role or status, or a deletion, **ends every session of that
-  user on every device**, so the new permissions apply on their very next request.
+* **Safety rules in `UserService`:** an admin can't change, reset or delete their own account (they
+  use **Change password** like everyone), and the last active admin can't be removed. A changed role
+  or status, a password reset, or a deletion **ends every session of that user on every device**, so
+  the change applies on their very next request. A reset sets a temporary password the user must
+  replace at their next login: the way to recover a leaked or forgotten password without deleting
+  the account.
 * **What a disabled user still sees:** disabling, demoting or deleting a user ends all their
   sessions immediately, and their next request gets 401. A page they already have open keeps what it
   had loaded until then; data that was already displayed can't be taken back. The idle timer, the
@@ -338,7 +368,8 @@ purpose:
 | `GET /api/events/:id` | Another user's event gives **404**, not 403 | Doesn't confirm that the ID exists |
 | `POST /api/users` validation | **409** for a duplicate email; **400** for bad or unknown fields | Clear, distinct errors |
 | — | **429** after repeated failed logins | Brute-force protection |
-| — | `GET /api/events?severity=HIGH` | Optional server-side filter (ownership still applies) |
+| — | `GET /api/events?severity=HIGH&q=ssh` | Server-side filter and search (title, description, asset hostname; `q` ≤ 200 characters) inside the owner filter |
+| — | `POST /api/auth/password`, `POST /api/users/{id}/password`; `must_change_password` on users | Self-service change and admin reset ([login flow](#login-and-session-flow), step 7) |
 | Pagination "not required" | `?limit=` (1–500, default 100) and `?offset=` (up to 1,000,000) on `/api/events` and `/api/users`; total in `X-Total-Count`. Unknown query parameters → 400 | Bounded responses; nothing user-controlled reaches a sort or query |
 | — | No `/path/` → `/path` redirects (404 instead) | Redirects would echo the client's `Host` header |
 | — | **413** for request bodies over 16 KB (declared or streamed) | Bounds memory per request |
@@ -366,13 +397,17 @@ submitted value, which could be a password. Interactive docs at `/docs` are off 
   network. In production the images go to a registry and run on a managed platform (ECS, Cloud Run,
   Kubernetes) behind a TLS load balancer.
 * **Database:** managed Postgres (`PENGUWAVE_DATABASE_URL=postgresql+psycopg://…`) on a private
-  network, encrypted at rest, with backups. The app's DB user gets only DML rights. Use Alembic
-  migrations instead of `create_all`. (Locally, SQLite runs in WAL mode so reads never wait for a
-  write, and the database file is created owner-only, `0600`, since it holds the password hashes.)
+  network, encrypted at rest, with backups. Schema changes are **Alembic migrations**
+  (`backend/app/migrations/`); the app applies them on startup, and a database created before
+  migrations existed is stamped at the baseline (`0001`) and then upgraded. In production, run
+  `alembic upgrade head` as a release step with a DDL-capable user, so the app's own DB user can keep
+  only DML rights. (Locally, SQLite runs in WAL mode so reads never wait for a
+  write. The database file is created owner-only, `0600`, before the first connection, so the
+  `-wal`/`-shm` files SQLite creates next to it are `0600` too: they hold recent writes, hashes included.)
 * **Secrets:** come from a secret manager, such as GCP Secret Manager or AWS Secrets Manager, never
   from files in the image. The demo seeder is off unless `PENGUWAVE_SEED_DEMO_USERS=true`: never set
   it in production (it would also print passwords to stdout, which is the log stream in a container).
-  Create the first admin with a one-off command and force a password change. Rotate any secret that is ever exposed. The starter's
+  Create the first admin with a one-off command; it must change its password at first login. Rotate any secret that is ever exposed. The starter's
   hard-coded demo passwords remain in this repo's git history (the import commit). They work nowhere
   in this system, but rewrite history before publishing a real deployment's repo.
 * **Runtime:** a small non-root container image with a read-only filesystem, running several
@@ -393,16 +428,22 @@ submitted value, which could be a password. Interactive docs at `/docs` are off 
   `authz.denied` bursts, and **any unexpected admin change** (`user.update … role=admin`, a new admin,
   a disabled admin). Run dependency and container scanning in CI (`pip-audit`, `npm audit`,
   Dependabot).
+* **Supply chain:** the backend image installs from `requirements.lock` with `pip install
+  --require-hashes` (every package, transitive ones included, pinned with its SHA-256), the frontend
+  build uses `npm ci` (integrity hashes in `package-lock.json`), and all base images
+  (`python:3.14-slim`, `node:22-alpine`, `nginx-unprivileged:1.27-alpine`, `postgres:17-alpine`) are
+  pinned **by digest**. Updates are deliberate: regenerate the lock (command in `backend/Dockerfile`)
+  or bump a digest, and let Dependabot/Renovate propose both.
 
 ## Security testing done
 
 | Check | Tool | Result |
 |---|---|---|
-| Backend: every row of the [test plan](THREAT_COVERAGE.md#7-test-plan), authentication, authorization, CSRF, headers, persistence, races, limits, audit outcomes and escaping, a forced database error | `pytest` | 68 / 68 pass |
-| Frontend: hostile event text renders as text; logout only on server confirmation; a 401 signs out with an explanation, a stale 401 from a previous session doesn't; idle timer warns, signs out at the limit, stays quiet while idle, throttles keep-alives; non-admins are redirected from `/users` | Vitest + Testing Library | 14 / 14 pass |
-| End-to-end in Chrome against the production build: every role, user management, two-device demotion, a disabled user signed out as soon as they return to the tab, a real idle sign-out after the limit with no background requests, CSRF from same-site and cross-site attacker pages, lockout, CSP, headers, body limit | Playwright | 15 / 15 pass |
+| Backend: every row of the [test plan](THREAT_COVERAGE.md#7-test-plan), authentication, authorization, CSRF, headers, persistence, races, limits, audit outcomes and escaping, a forced database error | `pytest` (SQLite, and Postgres with 3 SQLite-only tests skipped) | 88 / 88 pass |
+| Frontend: hostile event text renders as text; logout only on server confirmation; a 401 signs out with an explanation, a stale 401 from a previous session doesn't; idle timer warns, signs out at the limit, stays quiet while idle, throttles keep-alives; non-admins are redirected from `/users`; a pending password change shows only the change form; the new passwords must match; search and severity go to the server (debounced) | Vitest + Testing Library | 17 / 17 pass |
+| End-to-end in Chrome against the production build: every role, user management, two-device demotion, a disabled user signed out as soon as they return to the tab, a real idle sign-out after the limit with no background requests, CSRF from same-site and cross-site attacker pages, lockout, CSP, headers, body limit, forced password change for admin-created users, admin reset, own change signing out other devices | Playwright | 17 / 17 pass |
 | **Mutation checks:** protections deliberately removed one at a time (Origin check, unknown-field rejection, event ownership, each admin guard, session revocation, the limiter's lock, the stale-401 guard, text-only rendering) | the suites above | every mutation makes a test fail |
-| Live attack run against a running server (`backend/scripts/security_probe.py`) | Python script, raw HTTP | 64 / 64 pass |
+| Live attack run against a running server (`backend/scripts/security_probe.py`) | Python script, raw HTTP | 74 / 74 pass |
 | Dependency and code scans | `pip-audit`, `bandit`, `npm audit --omit=dev` | no findings |
 | Independent reviews: 4 reviewers mapping the threat document to the code, then 5 reviewers on correctness, security, frontend, tests and docs | review | every confirmed finding fixed; list in [THREAT_COVERAGE.md](THREAT_COVERAGE.md#5-bugs-found-during-review-all-fixed) |
 
@@ -414,11 +455,13 @@ submitted value, which could be a password. Interactive docs at `/docs` are off 
 * Ownership is the only rule for events (`event.userId`), so analyst and viewer currently have the
   same rights: each sees their own events. All event actions are read-only, so the viewer role has
   nothing extra to restrict yet.
-* No self-service password change or reset, and no MFA (see production notes).
-* The events page loads one page (up to 500 events) and searches, filters and exports within it;
-  past that, it says so. Server-side search would come next.
+* No MFA, and no password reset by email: a forgotten password needs an admin's reset (see
+  production notes).
+* Events come from a JSON file kept in memory (`InMemoryEventRepository`); search is a substring
+  match. A database or SIEM would implement the same `EventRepository.find` with the owner filter in
+  its query (`WHERE user_id = :owner`) and a proper text index.
 * The Docker setup uses Postgres, while the non-Docker development setup uses SQLite; the backend
   suite runs against both (see [How to run](#how-to-run)).
-* Schema changes rely on `create_all`; there are no migrations yet. `create_all` doesn't alter an
-  existing table, so a `penguwave.db` created before the `CHECK` constraints were added doesn't have
-  them; delete it to recreate it (production would apply them with an Alembic migration).
+* The baseline migration (`0001`) describes the schema as of the Docker commit. A `penguwave.db`
+  from before the `CHECK` constraints were added is stamped at `0001` without them; delete it to
+  recreate it.

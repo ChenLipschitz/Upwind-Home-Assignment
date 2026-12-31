@@ -6,7 +6,7 @@ name: penguwave
 
 services:
   db:
-    image: postgres:17-alpine
+    image: postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325  # pinned by digest
     environment:
       POSTGRES_DB: penguwave
       POSTGRES_USER: penguwave
@@ -34,8 +34,12 @@ services:
       PENGUWAVE_FORWARDED_ALLOW_IPS: 172.28.0.10
       # Local http. Behind TLS in production, remove this (the default is true).
       PENGUWAVE_COOKIE_SECURE: "false"
-      # Demo users for local use; generated passwords are printed once: docker compose logs back
-      PENGUWAVE_SEED_DEMO_USERS: ${PENGUWAVE_SEED_DEMO_USERS:-true}
+      # Demo users: off unless .env turns them on. Set their passwords in .env too; otherwise they
+      # are generated and printed, and the container log keeps them (docker compose logs back).
+      PENGUWAVE_SEED_DEMO_USERS: ${PENGUWAVE_SEED_DEMO_USERS:-false}
+      PENGUWAVE_SEED_ADMIN_PASSWORD: ${PENGUWAVE_SEED_ADMIN_PASSWORD:-}
+      PENGUWAVE_SEED_ANALYST_PASSWORD: ${PENGUWAVE_SEED_ANALYST_PASSWORD:-}
+      PENGUWAVE_SEED_VIEWER_PASSWORD: ${PENGUWAVE_SEED_VIEWER_PASSWORD:-}
     depends_on:
       db:
         condition: service_healthy

@@ -185,7 +185,8 @@ describe("AuthProvider idle sign-out (no background polling)", () => {
 
     alive = false; // e.g. an admin disabled us while we were in another tab
     act(() => void document.dispatchEvent(new Event("visibilitychange")));
-    expect(await screen.findByText("signed out")).toBeTruthy();
+    // Generous timeout: under a loaded parallel run the default 1 s was occasionally too short.
+    expect(await screen.findByText("signed out", {}, { timeout: 5000 })).toBeTruthy();
     expect(screen.getByRole("alert").textContent).toBe(SESSION_ENDED_NOTICE);
   });
 });

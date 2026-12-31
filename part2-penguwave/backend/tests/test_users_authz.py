@@ -19,7 +19,9 @@ def test_responses_never_contain_passwords_or_hashes(admin):
     created = admin.post("/api/users", json=NEW_USER)
     listed = admin.get("/api/users")
     for text in (created.text, listed.text):
-        assert "password" not in text and "argon2" not in text and NEW_USER["password"] not in text
+        # The only password-related field is the must-change flag: no password, no hash.
+        assert '"password"' not in text and "password_hash" not in text and "argon2" not in text
+        assert NEW_USER["password"] not in text
 
 
 def test_admin_crud(admin, client):
