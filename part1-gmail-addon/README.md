@@ -23,8 +23,42 @@ The add-on is installed as a Gmail test deployment on chenlipy@gmail.com:
 3. Open any email. The card shows the score, verdict and reasons within 2–3 s. The first email
    after an idle period can take about 10 s while Cloud Run starts.
 
-From another Google account: share the Apps Script project with it as an **Editor**, then open the
-project and click **Deploy → Test deployments → Install**. To deploy your own copy, see
+### Use it from another Google account (e.g. a reviewer)
+
+The add-on is a Gmail **test deployment**, and Google lets only people who can edit the Apps Script
+project install one. It runs on our Cloud Run models, so there is nothing to deploy. About 5 minutes:
+
+1. **The owner shares the project.** As chenlipy@gmail.com, open the
+   [Apps Script project](https://script.google.com/d/1Qf7lrZstDDzHbq8CZwrQuhW4dFSJtaVbku8lCDRH_IFQNC-B-GUyu61M/edit),
+   click **Share** (the person icon at the top), add the other account as **Editor**, and click
+   **Share**.
+2. **Open the project as the new account.** Use the same link, and check the account picture at
+   the top. If the browser uses a different account, switch with the account switcher, or use a
+   Chrome profile signed in to the new account.
+3. **Install:** click **Deploy → Test deployments**, then **Install** next to
+   "Google Workspace Add-on", then **Done**.
+4. **Authorize, once:**
+   1. Open the file **`Main.gs`** in the file list. The function menu stays empty ("No functions")
+      while another file is open.
+   2. Choose **`onHomepage`** in the function menu, and click **Run**.
+   3. Click **Review permissions** and pick the new account.
+   4. Google shows **"Google hasn't verified this app"**. This is expected for an add-on that isn't
+      published. Click **Advanced → Go to Malicious Email Scorer (unsafe) → Allow**.
+5. **Use it:** open Gmail as the new account
+   (`https://mail.google.com/mail/?authuser=NEW_ACCOUNT@gmail.com`). Click the shield icon
+   **Malicious Email Scorer** in the side panel, and open any email.
+
+In a Hebrew (right-to-left) interface, the buttons sit on the opposite side, and they're called
+**פריסה → פריסות לבדיקה → התקנה** (Deploy → Test deployments → Install). Authorization is
+**הפעלה → בדיקת ההרשאות → מתקדם → מעבר אל Malicious Email Scorer → התרה** (Run → Review permissions
+→ Advanced → Go to → Allow).
+
+**Before sharing:** an editor can see every file in the project, including `Secrets.js` with the
+Safe Browsing and URLhaus keys and the model service's shared key. Share only with people you
+trust, remove them from the project afterwards (**Share** → their role → **Remove access**), and
+rotate those keys.
+
+To deploy your own copy instead (your own Cloud Run service and Apps Script project), see
 [`DEPLOYMENT.md`](DEPLOYMENT.md).
 
 ## Screenshots

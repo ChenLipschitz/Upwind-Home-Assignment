@@ -30,8 +30,11 @@ on Cloud Run.
 2. Click the shield icon **Malicious Email Scorer** in the side panel.
 3. Open any email. The card shows the score, verdict and reasons within a few seconds.
 
-Another Google account can use it once the Apps Script project is shared with it as an **Editor**:
-open the project, then **Deploy → Test deployments → Install**.
+**From another Google account** (for example a reviewer's), the owner shares the Apps Script
+project with it as an **Editor**. The new account then installs the test deployment, authorizes it
+once (Google shows an expected "unverified app" warning), and opens Gmail. Step by step,
+including the Hebrew button names:
+[Use it from another Google account](part1-gmail-addon/README.md#use-it-from-another-google-account-eg-a-reviewer).
 
 ### Run the tests
 
@@ -122,9 +125,10 @@ End-to-end in a real Chrome, against the production build and a throwaway backen
 cd part2-penguwave/frontend && npm run test:e2e
 ```
 
-The backend suite on Postgres, the security probe and the test plan:
-[`part2-penguwave/DESIGN.md`](part2-penguwave/DESIGN.md#docker-setup-details-and-the-full-test-runs) and
-[`part2-penguwave/THREAT_COVERAGE.md`](part2-penguwave/THREAT_COVERAGE.md).
+The backend suite on Postgres and the security probe:
+[`part2-penguwave/DESIGN.md`](part2-penguwave/DESIGN.md#docker-setup-details-and-the-full-test-runs).
+Which test proves which threat:
+[`part2-penguwave/DESIGN.md`](part2-penguwave/DESIGN.md#threats-protections-and-tests).
 
 ---
 
@@ -138,4 +142,4 @@ The backend suite on Postgres, the security probe and the test plan:
 | Part 1 design and research | [`docs/DESIGN.md`](docs/DESIGN.md) |
 | Part 2 overview: how to run, authentication, authorization, production | [`part2-penguwave/README.md`](part2-penguwave/README.md) |
 | Part 2 design in depth: tech choices, structure, full auth flow, starter fixes, API changes | [`part2-penguwave/DESIGN.md`](part2-penguwave/DESIGN.md) |
-| Part 2 threat model and test coverage | [`part2-penguwave/THREAT_MODEL.md`](part2-penguwave/THREAT_MODEL.md), [`part2-penguwave/THREAT_COVERAGE.md`](part2-penguwave/THREAT_COVERAGE.md) |
+| Part 2 threat thinking (Task 1) | [`part2-penguwave/THREAT_THINKING.md`](part2-penguwave/THREAT_THINKING.md) |

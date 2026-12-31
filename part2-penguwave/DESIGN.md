@@ -12,6 +12,7 @@ testing. The README has the short version of each.
 * [How authorization is enforced, in detail](#how-authorization-is-enforced-in-detail)
 * [Starter-code issues found and fixed](#starter-code-issues-found-and-fixed)
 * [API and deviations from the contract](#api-and-deviations-from-the-contract)
+* [Threats, protections and tests](#threats-protections-and-tests)
 * [Security testing done](#security-testing-done)
 * [Docker setup details and the full test runs](#docker-setup-details-and-the-full-test-runs)
 
@@ -280,17 +281,48 @@ Every error uses `{"error": "..."}`. Validation errors name the field and reason
 submitted value, which could be a password. Interactive docs at `/docs` are off unless
 `PENGUWAVE_ENABLE_DOCS=true`.
 
+## Threats, protections and tests
+
+Each threat from [THREAT_THINKING.md](THREAT_THINKING.md), the protection built for it, and a test that
+proves it. `test_row_NN` tests are in
+[`backend/tests/test_threat_plan.py`](backend/tests/test_threat_plan.py), whose header lists the
+12-row test plan.
+
+| ID | Threat | Protection | Proof (examples) |
+|---|---|---|---|
+| T1 | Password guessing, credential stuffing | argon2id; attempts counted before the password check (per account + client, per account, per client); device cookies so strangers can't lock out the owner | `test_row_11…`, `test_one_account_is_limited_across_ips`, `test_strangers_on_many_ips_cannot_lock_out_a_browser_that_logged_in_before` |
+| T2 | Learning which accounts exist | Same 401 and timing for unknown email, wrong password and disabled account (dummy argon2 hash) | `test_row_10…`, `test_wrong_password_unknown_email_and_disabled_user_look_identical` |
+| T3 | Broken access control | Admin-only `/api/users`; role re-read on every request | `test_row_02…` |
+| T4 | Reading others' events (IDOR) | Owner filter inside the event query, search and totals included; someone else's event → 404 | `test_row_03…`, `test_row_04…`, `test_search_runs_on_the_server_over_only_the_events_a_user_may_see` |
+| T5 | Privilege escalation, mass assignment | Strict schemas; `CHECK` constraints; no self-change; admin guards in the same SQL statement as the write | `test_row_09…`, `test_two_admins_demoting_each_other_at_once_leave_one_admin` |
+| T6 | Session theft or fixation | New random token per login, only its SHA-256 stored; `HttpOnly; Secure; SameSite=Strict` cookie | `test_cookie_is_secure_by_default`, `test_logging_in_again_ends_the_previous_session` |
+| T7 | Sessions that outlive access | 30 min idle, 8 h absolute; logout, disable, role change and delete end every session | `test_row_05…`, `test_row_06…`, `test_deleting_a_user_ends_their_live_session` |
+| T8 | Stored or reflected XSS | Text-only rendering; strict CSP on the page | `test_row_07…`, `EventsPage.test.tsx`, e2e "strict CSP blocks injected scripts" |
+| T9 | Leaked secrets and internals | No password fields in responses; safe errors; no SQL values in logs; escaped audit lines | `test_row_12…`, `test_user_controlled_text_cannot_forge_audit_lines` |
+| T10 | A password someone else knows | Forced change after an admin-chosen password; self-service change ends other sessions | `test_passwords.py` |
+| D1 | CSRF | `SameSite=Strict` + Origin / `Sec-Fetch-Site` check on every write; CORS closed | `test_row_08…`, e2e CSRF from same-site and cross-site pages |
+| D2 | SQL injection | ORM and parameterised queries only; unknown query parameters → 400 | `test_lists_are_paginated_with_a_total`, security probe |
+| D5 | Flooding during an incident | Bodies over 16 KB → 413; paginated lists; capped argon2 concurrency and sessions per user | `test_oversized_bodies_are_refused_before_being_read`, `test_sessions_per_user_are_capped` |
+
+**Accepted residual risks:**
+* The login rate limiter is in memory: per process, reset on restart (production: Redis).
+* An attacker on 4+ IPs can still lock a known account for 5 minutes, but only for browsers that
+  never signed in to it.
+* The starter's demo passwords remain in git history. They work nowhere here.
+* The meaning of `userId` is an assumption to confirm.
+* No MFA or SSO (production items).
+
 ## Security testing done
 
 | Check | Tool | Result |
 |---|---|---|
-| Backend: every row of the [test plan](THREAT_COVERAGE.md#7-test-plan), authentication, authorization, CSRF, headers, persistence, races, limits, audit outcomes and escaping, a forced database error | `pytest` (SQLite, and Postgres with 3 SQLite-only tests skipped) | 88 / 88 pass |
+| Backend: every row of the [test plan](backend/tests/test_threat_plan.py), authentication, authorization, CSRF, headers, persistence, races, limits, audit outcomes and escaping, a forced database error | `pytest` (SQLite, and Postgres with 3 SQLite-only tests skipped) | 88 / 88 pass |
 | Frontend: hostile event text renders as text; logout only on server confirmation; a 401 signs out with an explanation, a stale 401 from a previous session doesn't; idle timer warns, signs out at the limit, stays quiet while idle, throttles keep-alives; non-admins are redirected from `/users`; a pending password change shows only the change form; the new passwords must match; search and severity go to the server (debounced) | Vitest + Testing Library | 17 / 17 pass |
 | End-to-end in Chrome against the production build: every role, user management, two-device demotion, a disabled user signed out as soon as they return to the tab, a real idle sign-out after the limit with no background requests, CSRF from same-site and cross-site attacker pages, lockout, CSP, headers, body limit, forced password change for admin-created users, admin reset, own change signing out other devices | Playwright | 17 / 17 pass |
 | **Mutation checks:** protections deliberately removed one at a time (Origin check, unknown-field rejection, event ownership, each admin guard, session revocation, the limiter's lock, the stale-401 guard, text-only rendering) | the suites above | every mutation makes a test fail |
 | Live attack run against a running server (`backend/scripts/security_probe.py`) | Python script, raw HTTP | 74 / 74 pass |
 | Dependency and code scans | `pip-audit`, `bandit`, `npm audit --omit=dev` | no findings |
-| Independent reviews: 4 reviewers mapping the threat document to the code, then 5 reviewers on correctness, security, frontend, tests and docs | review | every confirmed finding fixed; list in [THREAT_COVERAGE.md](THREAT_COVERAGE.md#5-bugs-found-during-review-all-fixed) |
+| Independent reviews: 4 reviewers mapping the threat document to the code, then 5 reviewers on correctness, security, frontend, tests and docs | review | every confirmed finding fixed |
 
 ## Docker setup details and the full test runs
 
@@ -328,5 +360,5 @@ cd part2-penguwave/frontend && npm run test:e2e
 ```
 
 `backend/tests/test_threat_plan.py` has one test per row of the
-[test plan](THREAT_COVERAGE.md#7-test-plan), each quoting the row it proves. Where each threat is
-tested, and what was found in review, is in [THREAT_COVERAGE.md](THREAT_COVERAGE.md).
+test plan, each quoting the row it proves. Where each threat is tested:
+[Threats, protections and tests](#threats-protections-and-tests).

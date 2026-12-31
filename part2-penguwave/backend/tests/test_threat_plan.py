@@ -1,5 +1,20 @@
-"""One test per row of the test plan in THREAT_COVERAGE.md (section 7, "Test plan").
-Each docstring quotes the row it proves."""
+"""The threat test plan: one test per row, and each docstring quotes the row it proves.
+
+ 1. A signed-out visitor requests events → 401.
+ 2. An analyst sends a direct request to create a user → 403, no account created.
+ 3. Two users have different assigned events → each list contains only their events.
+ 4. An analyst requests another person's event → the same 404 as a missing event.
+ 5. An admin is demoted while signed in on two devices → both sessions lose access immediately.
+ 6. A user logs out or the session expires → the old token no longer works.
+ 7. An event description or search term contains HTML → literal text, no code runs.
+ 8. A cross-site request tries to change a role → rejected, role unchanged.
+ 9. A request includes an unexpected field → rejected, record unchanged.
+10. Unknown email or wrong password → the same generic failure.
+11. A client exceeds the login limit → 429.
+12. Admin lists users, or the database fails → no hashes, tokens, stack traces or SQL.
+
+The Playwright suite (frontend/e2e) replays most rows in a real browser. Threat IDs (T1…, D1…) are
+from THREAT_THINKING.md; DESIGN.md maps each one to its protection and tests."""
 
 import json
 import logging

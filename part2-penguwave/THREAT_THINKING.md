@@ -1,4 +1,4 @@
-# PenguWave — Threat Thinking
+# PenguWave — Threat Thinking (Task 1)
 
 **What's worth protecting.** The security events describe the company's weak spots: compromised
 hosts, leaking accounts, public storage. Whoever reads them knows where to attack next. The user
@@ -31,4 +31,5 @@ so an attacker can plant text that ends up on an analyst's screen.
   page sizes.
 
 TLS, MFA/SSO, DDoS protection and secret management belong to the production setup (README). How each
-threat is handled in the code, and the tests that prove it: [THREAT_COVERAGE.md](THREAT_COVERAGE.md).
+threat is handled in the code, and the tests that prove it:
+[DESIGN.md](DESIGN.md#threats-protections-and-tests).

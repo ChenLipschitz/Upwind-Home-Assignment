@@ -5,7 +5,7 @@
 | Part | Status | Where |
 |---|---|---|
 | **1. Gmail Add-on: Malicious Email Scorer** | Implemented, deployed, tested in Gmail. Detection combines rules, threat intel and **two open-source ML models** | [`part1-gmail-addon/`](part1-gmail-addon/README.md) · models & benchmark: [`MODELS.md`](part1-gmail-addon/MODELS.md) · design: [`docs/DESIGN.md`](docs/DESIGN.md) |
-| **2. Secure Development: Backend** | Implemented, tested (88 backend, 17 frontend unit, 17 end-to-end tests; mutation-checked; 74 live attack checks) | [`part2-penguwave/`](part2-penguwave/README.md) · threats: [`THREAT_MODEL.md`](part2-penguwave/THREAT_MODEL.md) |
+| **2. Secure Development: Backend** | Implemented, tested (88 backend, 17 frontend unit, 17 end-to-end tests; mutation-checked; 74 live attack checks) | [`part2-penguwave/`](part2-penguwave/README.md) · **Task 1 threat thinking: [`THREAT_THINKING.md`](part2-penguwave/THREAT_THINKING.md)** |
 
 ## Part 1 in one minute
 
@@ -94,9 +94,9 @@ part1-gmail-addon/
   test/                   unit + golden tests
 part2-penguwave/
   README.md               how to run, authentication, authorization, production deployment
-  THREAT_MODEL.md         Task 1: threat thinking (half a page)
-  THREAT_COVERAGE.md      every threat → protection → code → tests
-  DESIGN.md               tech choices, backend structure, full auth design, starter fixes, API changes
+  THREAT_THINKING.md      Task 1: threat thinking (half a page)
+  DESIGN.md               tech choices, backend structure, full auth design, starter fixes, API changes,
+                          threats → protections → tests
   docker-compose.yml      front (nginx) + back (FastAPI) + db (Postgres): docker compose up --build
   backend/                FastAPI app (app/) + pytest suite (tests/)
   frontend/               React + Vite SPA (starter, wired to the API)

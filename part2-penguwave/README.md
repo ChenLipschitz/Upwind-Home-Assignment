@@ -7,9 +7,8 @@ connects the frontend to it, and fixes the security problems in the starter code
 | Document | What's in it |
 |---|---|
 | This README | The four topics the assignment asks for: [how to run](#how-to-run), [authentication](#how-authentication-works), [authorization](#how-authorization-is-enforced), [secure production deployment](#how-we-would-deploy-this-securely-in-production) |
-| [`THREAT_MODEL.md`](THREAT_MODEL.md) | Task 1: threat thinking, half a page |
-| [`THREAT_COVERAGE.md`](THREAT_COVERAGE.md) | Every threat → protection → code → tests, with status |
-| [`DESIGN.md`](DESIGN.md) | Technology choices, backend structure, the full auth design, starter-code fixes, API changes, security testing |
+| **[`THREAT_THINKING.md`](THREAT_THINKING.md)** | **Task 1: threat thinking** (half a page): what could go wrong, what an attacker might try, what we protect against |
+| [`DESIGN.md`](DESIGN.md) | Technology choices, backend structure, the full auth design, starter-code fixes, API changes, threats → protections → tests, security testing |
 | [`docs/api_contract.md`](docs/api_contract.md) | The API contract given with the starter (our changes: [DESIGN.md](DESIGN.md#api-and-deviations-from-the-contract)) |
 
 ```
@@ -75,7 +74,7 @@ cd part2-penguwave/frontend && npm run test:e2e
 That's 88 backend tests, 17 frontend unit tests, and 17 end-to-end tests in a real Chrome. The
 backend suite also runs on Postgres, and a live attack script runs against a server
 ([DESIGN.md](DESIGN.md#docker-setup-details-and-the-full-test-runs)). Which test proves which
-threat: [THREAT_COVERAGE.md](THREAT_COVERAGE.md).
+threat: [DESIGN.md](DESIGN.md#threats-protections-and-tests).
 
 ## How authentication works
 
