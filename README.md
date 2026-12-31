@@ -4,13 +4,25 @@
 
 | Part | Status | Where |
 |---|---|---|
-| **1. Gmail Add-on: Malicious Email Scorer** | Implemented, deployed, tested in Gmail | [`part1-gmail-addon/`](part1-gmail-addon/README.md) · models & benchmark: [`MODELS.md`](part1-gmail-addon/MODELS.md) · design: [`docs/DESIGN.md`](docs/DESIGN.md) |
+| **1. Gmail Add-on: Malicious Email Scorer** | Implemented, deployed, tested in Gmail. Detection combines rules, threat intel and **two open-source ML models** | [`part1-gmail-addon/`](part1-gmail-addon/README.md) · models & benchmark: [`MODELS.md`](part1-gmail-addon/MODELS.md) · design: [`docs/DESIGN.md`](docs/DESIGN.md) |
 | **2. Secure Development: Backend** | Implemented, tested (88 backend, 17 frontend unit, 17 end-to-end tests; mutation-checked; 74 live attack checks) | [`part2-penguwave/`](part2-penguwave/README.md) · threats: [`THREAT_MODEL.md`](part2-penguwave/THREAT_MODEL.md) |
 
 ## Part 1 in one minute
 
 A Gmail add-on that scores every opened email from 0 to 100, gives a verdict (Safe / Suspicious /
-Malicious), and explains it with the strongest signals.
+Malicious), and explains it with the strongest signals. **Detection uses open-source machine-learning
+models** from Hugging Face, alongside rules and threat intelligence. No proprietary or paid ML
+model is involved:
+
+| Open-source model | License | What it scores |
+|---|---|---|
+| [`Project-Bastion/url-phishing-classifier`](https://huggingface.co/Project-Bastion/url-phishing-classifier) (DistilRoBERTa, int8 ONNX) | Apache-2.0 | every link in the email |
+| [`onnx-community/bert-small-phishing-ONNX`](https://huggingface.co/onnx-community/bert-small-phishing-ONNX) (BERT-small, int8 ONNX, from [`David-Egea/bert-small-phishing`](https://huggingface.co/David-Egea/bert-small-phishing)) | MIT | the subject and body text |
+
+* **Where they run:** on every email, with the open-source Transformers.js and ONNX Runtime, in our
+  own Cloud Run service.
+* **How they're used:** the weights are pinned to a Hugging Face commit and SHA-256 checked.
+* **How they were chosen:** on our own benchmark. See [`MODELS.md`](part1-gmail-addon/MODELS.md).
 
 | Phishing test email: **Malicious 98/100** | Real Google email: **Safe 17/100** |
 |---|---|
@@ -23,10 +35,10 @@ Three layers feed one weighted feature vector:
 * **Rules** (code): SPF/DKIM/DMARC from Gmail's own header, look-alike domains (`paypa1.com`),
   display-name impersonation, link text vs. real destination, risky attachments, pressure language.
 * **Threat intel:** Google Safe Browsing, URLhaus, and domain age via RDAP.
-* **Two small open-source models** on every email, served by our own Cloud Run service:
-  `url-phishing-classifier` on each link and `bert-small-phishing` on the wording. Both were picked
-  on our own benchmark of transactional mail and current phishing. The models, how we chose them
-  and the full benchmark results: [`part1-gmail-addon/MODELS.md`](part1-gmail-addon/MODELS.md).
+* **Two open-source ML models** (above) on every email: one on each link, one on the wording.
+  They were picked on our own benchmark of transactional mail and current phishing. The models, how
+  we chose them and the full benchmark results:
+  [`part1-gmail-addon/MODELS.md`](part1-gmail-addon/MODELS.md).
 
 The score is `100 · σ(−3 + Σ wᵢ·fᵢ)`, with overrides for the user's block/trust lists and threat-intel
 hits. Models get weight 2.0, so neither can flag an email on its own. They're uncalibrated: the text
