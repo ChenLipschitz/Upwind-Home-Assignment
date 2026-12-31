@@ -8,8 +8,15 @@
 ## Part 1 in one minute
 
 A Gmail add-on that scores every opened email from 0 to 100, gives a verdict (Safe / Suspicious /
-Malicious), and explains it with the strongest signals. Three layers feed one weighted feature
-vector:
+Malicious), and explains it with the strongest signals.
+
+| Phishing test email: **Malicious 98/100** | Real Google email: **Safe 17/100** |
+|---|---|
+| ![Phishing email scored Malicious 98/100](part1-gmail-addon/docs/screenshots/malicious-password-phish.png) | ![Google email scored Safe 17/100](part1-gmail-addon/docs/screenshots/safe-google-setup.png) |
+
+More screenshots and how to run it: [How to run the add-on](part1-gmail-addon/README.md#how-to-run-the-add-on).
+
+Three layers feed one weighted feature vector:
 
 * **Rules** (code): SPF/DKIM/DMARC from Gmail's own header, look-alike domains (`paypa1.com`),
   display-name impersonation, link text vs. real destination, risky attachments, pressure language.
