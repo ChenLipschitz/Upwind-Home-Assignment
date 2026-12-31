@@ -140,22 +140,11 @@ Gmail side panel ◀─ card ─ Apps Script add-on (runs on Google's servers, o
 
 ## Known limitations
 
-* **The models run server-side**, so the email's links and opening text leave Google for our service.
-  An in-browser alternative exists only as a click-per-email popup or a Chrome extension.
-* Cloud Run scales to zero, so the first email after an idle period waits for a cold start.
-* The text model reads at most 512 tokens (the first 2,000 characters are sent), so for long emails
-  only the beginning is scored.
-* **Text model false alarms:** it still flags about a quarter of legitimate transactional mail, and
-  no candidate did better ([`MODELS.md`](MODELS.md)). That's why it can't flag an email without a
-  second signal.
-* **Other model and scoring limits:** the models are trained on public, mostly English data, and
-  LLM-written phishing evades text classifiers (arXiv 2507.07406). The weights are hand-set, not
-  fitted on labeled data.
-* Skipping known infrastructure means phishing hosted on legitimate services (Google Forms,
-  SharePoint) isn't model-scored. Reputation APIs partly cover this.
-* Attachments are judged by name and type only. Nothing is opened, hashed or sandboxed.
-* The brand list and the public-suffix handling are small, static approximations.
-* "First-time sender" only knows emails this add-on has scanned.
-* RDAP covers about 20 common or abused TLDs (e.g. not `.io`). Others show as "not evaluated".
-* `UrlFetchApp` has no per-request timeout. A slow intel API delays the card, up to Apps Script's
-  limits.
+* **Email content leaves Google.** The models run in our Cloud Run service, so each email's links
+  and its first 2,000 characters are sent there. A card add-on can't run code in the browser. The
+  only in-browser alternatives are a click-per-email popup or a separate Chrome extension.
+* **The text model raises false alarms.** It flags about a quarter of legitimate transactional mail.
+  It's trained on public, mostly English data, and LLM-written phishing can evade it. No candidate
+  did better ([`MODELS.md`](MODELS.md)), so it can't flag an email without a second signal.
+* **Attachments are judged by name and type only.** Nothing is opened, hashed or sandboxed, so
+  malware in an innocently named file isn't detected.

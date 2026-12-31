@@ -65,8 +65,8 @@ Gmail ─▶ Apps Script add-on ─┬─▶ rules (local)
 
 ## Part 2 in one minute
 
-The PenguWave starter (React analyst portal, no backend) now has a **Python/FastAPI + SQLite**
-backend with layered OOP classes: routers → services → repositories, and one `AccessPolicy` class
+The PenguWave starter (React analyst portal, no backend) now has a **Python/FastAPI** backend
+(SQLite for local development, Postgres in Docker) with layered OOP classes: routers → services → repositories, and one `AccessPolicy` class
 for authorization.
 
 * **Authentication:** argon2id hashes, an opaque server-side session in an `HttpOnly; Secure;
@@ -93,8 +93,10 @@ part1-gmail-addon/
   model-service/          Node + Transformers.js inference service (Docker / Cloud Run), benchmark/
   test/                   unit + golden tests
 part2-penguwave/
-  README.md               how to run, tech choices, authn/authz, fixes, production deployment
-  THREAT_MODEL.md         Task 1: threat thinking
+  README.md               how to run, authentication, authorization, production deployment
+  THREAT_MODEL.md         Task 1: threat thinking (half a page)
+  THREAT_COVERAGE.md      every threat → protection → code → tests
+  DESIGN.md               tech choices, backend structure, full auth design, starter fixes, API changes
   docker-compose.yml      front (nginx) + back (FastAPI) + db (Postgres): docker compose up --build
   backend/                FastAPI app (app/) + pytest suite (tests/)
   frontend/               React + Vite SPA (starter, wired to the API)

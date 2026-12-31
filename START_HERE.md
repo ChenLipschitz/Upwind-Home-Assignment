@@ -123,7 +123,7 @@ cd part2-penguwave/frontend && npm run test:e2e
 ```
 
 The backend suite on Postgres, the security probe and the test plan:
-[`part2-penguwave/README.md`](part2-penguwave/README.md#how-to-run) and
+[`part2-penguwave/DESIGN.md`](part2-penguwave/DESIGN.md#docker-setup-details-and-the-full-test-runs) and
 [`part2-penguwave/THREAT_COVERAGE.md`](part2-penguwave/THREAT_COVERAGE.md).
 
 ---
@@ -136,5 +136,6 @@ The backend suite on Postgres, the security probe and the test plan:
 | Part 1 models and benchmark | [`part1-gmail-addon/MODELS.md`](part1-gmail-addon/MODELS.md) |
 | Part 1 deployment, troubleshooting, cost | [`part1-gmail-addon/DEPLOYMENT.md`](part1-gmail-addon/DEPLOYMENT.md) |
 | Part 1 design and research | [`docs/DESIGN.md`](docs/DESIGN.md) |
-| Part 2 design, auth, authorization, production notes | [`part2-penguwave/README.md`](part2-penguwave/README.md) |
+| Part 2 overview: how to run, authentication, authorization, production | [`part2-penguwave/README.md`](part2-penguwave/README.md) |
+| Part 2 design in depth: tech choices, structure, full auth flow, starter fixes, API changes | [`part2-penguwave/DESIGN.md`](part2-penguwave/DESIGN.md) |
 | Part 2 threat model and test coverage | [`part2-penguwave/THREAT_MODEL.md`](part2-penguwave/THREAT_MODEL.md), [`part2-penguwave/THREAT_COVERAGE.md`](part2-penguwave/THREAT_COVERAGE.md) |
