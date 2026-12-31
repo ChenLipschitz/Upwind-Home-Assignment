@@ -12,7 +12,7 @@ from app.domain.models import Session
 from app.domain.schemas import Event
 from app.main import create_app
 from app.repositories.event_repository import EventRepository
-from tests.conftest import ADMIN, ANALYST, PASSWORDS, VIEWER
+from tests.conftest import ADMIN, ANALYST, PASSWORDS, VIEWER, sqlite_only
 
 EVENTS = json.loads(Settings(_env_file=None).events_file.read_text())
 
@@ -174,6 +174,7 @@ def test_row_11_exceeding_the_login_limit_is_throttled(client):
     assert statuses == [401] * 9 + [429] * 3
 
 
+@sqlite_only  # forces the failure with an SQLite trigger
 def test_row_12_no_secrets_in_responses_even_when_the_database_fails(admin, app, caplog):
     """An admin lists users or the database returns an error. → Responses contain no password hashes,
     tokens, stack traces or SQL details."""

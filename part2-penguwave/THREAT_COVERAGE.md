@@ -88,6 +88,7 @@ the page could still send requests as the user. That is why T8 has two layers of
 | round 1 | dead sessions not deleted (rolled back); re-login kept the old session | commit the check separately; revoke on re-login | `test_row_06…`, `test_logging_in_again…` |
 | round 1 | SQL parameters (hashes) in error logs; audit "success" before commit; 500s without headers | `hide_parameters`; post-commit audit; headers on 500 | `test_row_12…`, audit tests |
 | round 1 | no CSP on the page, no body limit, no pagination | added | e2e CSP, `test_oversized…`, `test_lists…` |
+| Docker / Postgres | on Postgres, two admins demoting each other could still leave **zero admins** (different rows, concurrent transactions); 10/10 runs failed | lock active admin rows `FOR UPDATE` before the guarded write | `test_two_admins…` on Postgres (`PENGUWAVE_TEST_DATABASE_URL`), 10/10 green |
 | round 2 | crafted IDs and paths could forge audit lines and fields | escape values; log route templates | `test_user_controlled_text_cannot_forge_audit_lines` |
 | round 2 | role change racing a deletion → 500; two deletes racing → misleading 400 | refresh only on success; 404 when the target vanished | `test_racing_change_and_delete_of_one_user_never_return_500` |
 | round 2 | creating a user held the DB write lock while hashing (other writes could time out) | hash before any DB access; WAL; busy timeout | code ordering in `UserService.create` |

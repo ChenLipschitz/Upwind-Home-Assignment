@@ -1,0 +1,67 @@
+# PenguWave in three containers. Only the frontend is published (http://localhost:8080);
+# the backend and the database are reachable on the internal network only.
+#   cp .env.example .env    # set POSTGRES_PASSWORD
+#   docker compose up --build
+name: penguwave
+
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: penguwave
+      POSTGRES_USER: penguwave
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in part2-penguwave/.env}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    networks: [internal]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U penguwave -d penguwave"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  back:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    environment:
+      PENGUWAVE_DATABASE_URL: postgresql+psycopg://penguwave:${POSTGRES_PASSWORD}@db:5432/penguwave
+      PENGUWAVE_EVENTS_FILE: /app/data/mock_events.json
+      PENGUWAVE_HOST: 0.0.0.0
+      PENGUWAVE_ALLOWED_ORIGINS: '["http://localhost:8080"]'
+      # Trust X-Forwarded-For only from the nginx container (fixed address below).
+      PENGUWAVE_FORWARDED_ALLOW_IPS: 172.28.0.10
+      # Local http. Behind TLS in production, remove this (the default is true).
+      PENGUWAVE_COOKIE_SECURE: "false"
+      # Demo users for local use; generated passwords are printed once: docker compose logs back
+      PENGUWAVE_SEED_DEMO_USERS: ${PENGUWAVE_SEED_DEMO_USERS:-true}
+    depends_on:
+      db:
+        condition: service_healthy
+    networks: [internal]
+    read_only: true
+    restart: unless-stopped
+
+  front:
+    build: ./frontend
+    ports:
+      - "127.0.0.1:8080:8080"
+    depends_on:
+      back:
+        condition: service_healthy
+    networks:
+      internal:
+        ipv4_address: 172.28.0.10
+    read_only: true
+    tmpfs: [/tmp]
+    restart: unless-stopped
+
+networks:
+  internal:
+    ipam:
+      config:
+        - subnet: 172.28.0.0/24
+
+volumes:
+  pgdata:

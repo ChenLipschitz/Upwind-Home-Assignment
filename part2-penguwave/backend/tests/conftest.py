@@ -1,8 +1,10 @@
+import os
 from collections.abc import Callable, Iterator
 
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from sqlalchemy import create_engine, text
 
 from app.config import Settings
 from app.main import create_app
@@ -15,11 +17,27 @@ PASSWORDS = {
 ADMIN, ANALYST, VIEWER = PASSWORDS
 
 
+# Run the whole suite against Postgres instead of SQLite:
+#   PENGUWAVE_TEST_DATABASE_URL=postgresql+psycopg://user:pw@localhost:55432/db pytest
+POSTGRES_URL = os.environ.get("PENGUWAVE_TEST_DATABASE_URL")
+sqlite_only = pytest.mark.skipif(POSTGRES_URL is not None, reason="tests SQLite-specific behaviour")
+
+
+def fresh_database(tmp_path) -> str:
+    if not POSTGRES_URL:
+        return f"sqlite:///{tmp_path / 'test.db'}"
+    engine = create_engine(POSTGRES_URL)
+    with engine.begin() as connection:  # every test starts from an empty schema
+        connection.execute(text("DROP SCHEMA public CASCADE; CREATE SCHEMA public"))
+    engine.dispose()
+    return POSTGRES_URL
+
+
 @pytest.fixture
 def settings(tmp_path) -> Settings:
     return Settings(
         _env_file=None,  # tests must not depend on a developer's local .env
-        database_url=f"sqlite:///{tmp_path / 'test.db'}",
+        database_url=fresh_database(tmp_path),
         cookie_secure=False,  # the test client talks plain http
         login_max_attempts=3,
         seed_demo_users=True,

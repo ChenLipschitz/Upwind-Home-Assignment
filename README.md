@@ -68,6 +68,7 @@ part1-gmail-addon/
 part2-penguwave/
   README.md               how to run, tech choices, authn/authz, fixes, production deployment
   THREAT_MODEL.md         Task 1: threat thinking
+  docker-compose.yml      front (nginx) + back (FastAPI) + db (Postgres): docker compose up --build
   backend/                FastAPI app (app/) + pytest suite (tests/)
   frontend/               React + Vite SPA (starter, wired to the API)
   data/mock_events.json   the 50 provided events

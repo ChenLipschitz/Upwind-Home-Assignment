@@ -23,7 +23,35 @@ Browser ──▶ Vite dev server :5173 ──/api proxy──▶ FastAPI :3001 
 
 ## How to run
 
-Requirements: Python 3.12+ and Node 20.19+ (Vite 7).
+### With Docker (three containers)
+
+```
+Browser ──▶ front :8080 (nginx: built React app + /api proxy, security headers)
+                 │  internal network only
+                 └──▶ back :3001 (FastAPI, non-root, read-only FS) ──▶ db :5432 (Postgres 17, volume pgdata)
+```
+
+```bash
+cd part2-penguwave
+cp .env.example .env        # set POSTGRES_PASSWORD (e.g. openssl rand -base64 24)
+docker compose up --build   # then open http://localhost:8080
+```
+
+* Only **front** is published, on `127.0.0.1:8080`. **back** and **db** are reachable on the
+  internal Docker network only.
+* The demo users' generated passwords are printed once by the backend: `docker compose logs back`.
+  Set `PENGUWAVE_SEED_DEMO_USERS=false` in `.env` to start with no users at all.
+* nginx overwrites `X-Forwarded-For` with the real client address, and the backend trusts that
+  header only from nginx's fixed address (`172.28.0.10`). So login limits and audit logs see the real
+  client, and nobody can fake an IP.
+* Data lives in the `pgdata` volume and survives `docker compose down` / `up`
+  (`docker compose down -v` deletes it).
+* The compose file uses plain http on localhost (`PENGUWAVE_COOKIE_SECURE=false`). In production,
+  put TLS in front and remove that line (see [production](#how-we-would-deploy-this-securely-in-production)).
+
+### Without Docker (development)
+
+Requirements: Python 3.12+ and Node 20.19+ (Vite 7). This runs the backend on SQLite.
 
 ```bash
 cd part2-penguwave/backend
@@ -60,6 +88,16 @@ cd part2-penguwave/backend && .venv/bin/pytest
 ```
 ```bash
 cd part2-penguwave/frontend && npm test && npm run lint && npm run build
+```
+
+The backend suite also runs against Postgres, the database the Docker setup uses (2 SQLite-only tests
+are skipped):
+
+```bash
+docker run -d --rm --name pw-test-pg -p 127.0.0.1:55432:5432 -e POSTGRES_USER=pw -e POSTGRES_PASSWORD=pw -e POSTGRES_DB=pw postgres:17-alpine
+```
+```bash
+cd part2-penguwave/backend && PENGUWAVE_TEST_DATABASE_URL=postgresql+psycopg://pw:pw@127.0.0.1:55432/pw .venv/bin/pytest
 ```
 
 End-to-end, in a real Chrome against the production build and a throwaway backend (ports 3101 and
@@ -247,8 +285,11 @@ UX; calling the API directly gets the same answer. Rules live in
   out on purpose: it would only hide data the user had already seen, at the cost of long-lived
   connections and extra infrastructure.
 * **No races:** the "last active admin" check, the "actor is still an admin" check and the write are
-  **one SQL statement**. Two admins demoting each other at the same moment leave one admin, and a
-  request from an admin demoted mid-flight is refused (403).
+  **one SQL statement**, and before it the active admin rows are locked (`SELECT … FOR UPDATE`). Two
+  admins demoting each other at the same moment leave one admin, and a request from an admin demoted
+  mid-flight is refused (403). The lock matters on Postgres: there, two transactions can change
+  *different* rows at once, and without it the race test left zero admins in 10 of 10 runs. (SQLite
+  allows one writer at a time, so there it is a no-op.)
 * **Permissions are re-read on every request:** the session lookup loads the user row each time;
   nothing caches a role.
 * **Event data can't be changed:** the API has no event write routes, so POST/PUT/PATCH/DELETE get
@@ -320,6 +361,10 @@ submitted value, which could be a password. Interactive docs at `/docs` are off 
   `vite.config.ts`). The proxy should also send it as a header, adding `frame-ancestors 'none'` (only
   valid as a header), plus `nosniff` and `Referrer-Policy`. `npm run preview` does exactly that.
   Verify after deploying that the `Secure` cookie is set and the CSP reports no violations.
+* **Containers:** the [Docker setup](#with-docker-three-containers) is the starting point: non-root
+  images, read-only filesystems, only the web container published, the database on an internal
+  network. In production the images go to a registry and run on a managed platform (ECS, Cloud Run,
+  Kubernetes) behind a TLS load balancer.
 * **Database:** managed Postgres (`PENGUWAVE_DATABASE_URL=postgresql+psycopg://…`) on a private
   network, encrypted at rest, with backups. The app's DB user gets only DML rights. Use Alembic
   migrations instead of `create_all`. (Locally, SQLite runs in WAL mode so reads never wait for a
@@ -372,6 +417,8 @@ submitted value, which could be a password. Interactive docs at `/docs` are off 
 * No self-service password change or reset, and no MFA (see production notes).
 * The events page loads one page (up to 500 events) and searches, filters and exports within it;
   past that, it says so. Server-side search would come next.
+* The Docker setup uses Postgres, while the non-Docker development setup uses SQLite; the backend
+  suite runs against both (see [How to run](#how-to-run)).
 * Schema changes rely on `create_all`; there are no migrations yet. `create_all` doesn't alter an
   existing table, so a `penguwave.db` created before the `CHECK` constraints were added doesn't have
   them; delete it to recreate it (production would apply them with an Alembic migration).

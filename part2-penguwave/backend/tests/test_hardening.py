@@ -20,7 +20,7 @@ from app.repositories.user_repository import UserRepository
 from app.main import create_app
 from app.services.rate_limiter import LoginRateLimiter
 from app.services.user_service import UserService
-from tests.conftest import ADMIN, ANALYST, PASSWORDS
+from tests.conftest import ADMIN, ANALYST, PASSWORDS, sqlite_only
 
 
 @contextmanager
@@ -245,6 +245,7 @@ def test_trailing_slash_is_not_redirected_with_the_client_host(admin):
     assert response.status_code == 404 and "location" not in response.headers
 
 
+@sqlite_only
 def test_database_file_is_readable_by_its_owner_only(settings, app):
     database_file = settings.database_url.removeprefix("sqlite:///")
     assert os.stat(database_file).st_mode & 0o777 == 0o600
@@ -275,7 +276,7 @@ def test_racing_change_and_delete_of_one_user_never_return_500(admin, app):
 def test_database_itself_refuses_unknown_roles_and_statuses(app):
     """Defence in depth: even raw SQL that bypasses the API can't store a role or status that doesn't exist."""
     for statement in (
-        "UPDATE users SET role = 'SUPERADMIN' WHERE id = 'usr-002'",
+        "UPDATE users SET role = 'OWNER' WHERE id = 'usr-002'",
         "UPDATE users SET status = 'GODMODE' WHERE id = 'usr-002'",
         "INSERT INTO users (id, email, password_hash, role, status, created_at)"
         " VALUES ('usr-x', 'x@x.io', 'h', 'ROOT', 'ACTIVE', '2026-01-01 00:00:00')",
@@ -285,7 +286,7 @@ def test_database_itself_refuses_unknown_roles_and_statuses(app):
                 db.execute(text(statement))
             raise AssertionError(f"accepted: {statement}")
         except IntegrityError as exc:
-            assert "CHECK constraint failed" in str(exc)
+            assert "check constraint" in str(exc).lower()  # SQLite and Postgres word it differently
     with app.state.container.database.session() as db:
         assert db.execute(text("SELECT role, status FROM users WHERE id = 'usr-002'")).one() == ("ANALYST", "ACTIVE")
 
