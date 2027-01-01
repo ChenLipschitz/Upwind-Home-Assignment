@@ -34,12 +34,10 @@ services:
       PENGUWAVE_FORWARDED_ALLOW_IPS: 172.28.0.10
       # Local http. Behind TLS in production, remove this (the default is true).
       PENGUWAVE_COOKIE_SECURE: "false"
-      # Demo users: off unless .env turns them on. Set their passwords in .env too; otherwise they
-      # are generated and printed, and the container log keeps them (docker compose logs back).
+      # Demo users from data/seed_users.json (passwords in the README): off unless .env turns them
+      # on, as .env.example does for local testing. Never on in production: the passwords are public.
       PENGUWAVE_SEED_DEMO_USERS: ${PENGUWAVE_SEED_DEMO_USERS:-false}
-      PENGUWAVE_SEED_ADMIN_PASSWORD: ${PENGUWAVE_SEED_ADMIN_PASSWORD:-}
-      PENGUWAVE_SEED_ANALYST_PASSWORD: ${PENGUWAVE_SEED_ANALYST_PASSWORD:-}
-      PENGUWAVE_SEED_VIEWER_PASSWORD: ${PENGUWAVE_SEED_VIEWER_PASSWORD:-}
+      PENGUWAVE_SEED_USERS_FILE: /app/data/seed_users.json
     depends_on:
       db:
         condition: service_healthy

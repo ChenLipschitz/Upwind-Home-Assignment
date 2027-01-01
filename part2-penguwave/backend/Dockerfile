@@ -11,7 +11,7 @@ WORKDIR /app/backend
 COPY backend/requirements.lock .
 RUN pip install --require-hashes --no-deps -r requirements.lock && useradd --system --uid 10001 penguwave
 
-COPY data/mock_events.json /app/data/mock_events.json
+COPY data/mock_events.json data/seed_users.json /app/data/
 COPY backend/app ./app
 
 USER penguwave

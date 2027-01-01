@@ -14,14 +14,24 @@ from fastapi.testclient import TestClient
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
-from app.config import Settings
+from pydantic import ValidationError as PydanticValidationError
+
+from app.config import BACKEND_DIR, Settings
+from app.services.password_hasher import PasswordHasher
 from app.domain.enums import Role, UserStatus
 from app.repositories.user_repository import UserRepository
 from app.main import create_app
 from app.security.device_cookie import DeviceCookies
 from app.services.rate_limiter import LoginRateLimiter
 from app.services.user_service import UserService
-from tests.conftest import ADMIN, ANALYST, PASSWORDS, create_ready_user, sqlite_only
+from tests.conftest import ADMIN, ANALYST, PASSWORDS, create_ready_user, sqlite_only, write_seed_file
+
+# The public demo passwords, as listed in the Part 2 README (local testing only).
+DEMO_PASSWORDS = {
+    "admin@penguwave.io": "PenguWave-Admin-1",
+    "analyst@penguwave.io": "PenguWave-Analyst-1",
+    "viewer@penguwave.io": "PenguWave-Viewer-1",
+}
 
 
 @contextmanager
@@ -179,15 +189,15 @@ def test_logging_in_again_ends_the_previous_session(admin, app):
     assert admin.get("/api/auth/me").status_code == 200
 
 
-def test_cookie_is_secure_by_default(tmp_path):
+def test_cookie_is_secure_by_default(tmp_path, seed_file):
     settings = Settings(
         _env_file=None,
         database_url=f"sqlite:///{tmp_path / 's.db'}",
         seed_demo_users=True,
-        seed_admin_password="admin-test-password",
+        seed_users_file=seed_file,
     )
     with TestClient(create_app(settings)) as client:
-        cookie = client.post("/api/auth/login", json={"email": ADMIN, "password": "admin-test-password"}).headers["set-cookie"]
+        cookie = client.post("/api/auth/login", json={"email": ADMIN, "password": PASSWORDS[ADMIN]}).headers["set-cookie"]
     assert "Secure" in cookie and "HttpOnly" in cookie
 
 
@@ -267,7 +277,7 @@ def test_huge_offset_is_rejected_not_a_server_error(admin):
     assert admin.get("/api/users", params={"offset": 2**63}).status_code == 400
 
 
-def test_demo_users_are_off_by_default_and_follow_the_password_policy(tmp_path):
+def test_demo_users_are_off_by_default_and_the_seed_file_is_validated(tmp_path):
     plain = Settings(_env_file=None, database_url=f"sqlite:///{tmp_path / 'a.db'}")
     with TestClient(create_app(plain)) as client:
         login = client.post("/api/auth/login", json={"email": ADMIN, "password": "anything-at-all"})
@@ -275,12 +285,35 @@ def test_demo_users_are_off_by_default_and_follow_the_password_policy(tmp_path):
         with plain_db(client) as db:
             assert db.execute(text("SELECT count(*) FROM users")).scalar() == 0
 
-    weak = Settings(_env_file=None, database_url=f"sqlite:///{tmp_path / 'b.db'}", seed_demo_users=True, seed_admin_password="short")
-    try:
-        with TestClient(create_app(weak)):
-            raise AssertionError("startup should refuse a weak seed password")
-    except ValueError as exc:
-        assert "at least 12" in str(exc)
+    # The seed file is validated like any input: a plain password instead of an argon2id hash, an
+    # unknown role or an extra field stops the app from starting, and nothing is written.
+    for i, bad in enumerate((
+        {"password_hash": "admin-test-password"},
+        {"role": "root"},
+        {"is_superuser": True},
+    )):
+        seed = write_seed_file(tmp_path / f"bad{i}.json", PASSWORDS, **{ADMIN: bad})
+        broken = Settings(_env_file=None, database_url=f"sqlite:///{tmp_path / f'b{i}.db'}", seed_demo_users=True, seed_users_file=seed)
+        try:
+            with TestClient(create_app(broken)):
+                raise AssertionError(f"startup should refuse a seed file with {bad}")
+        except PydanticValidationError:
+            pass
+
+
+def test_the_committed_seed_file_matches_the_documented_demo_passwords():
+    """data/seed_users.json holds only hashes; the README lists the passwords. They must agree, and
+    the users must own the events in mock_events.json."""
+    readme = (BACKEND_DIR.parent / "README.md").read_text()
+    entries = json.loads(Settings(_env_file=None).seed_users_file.read_text())
+    hasher = PasswordHasher()
+    owners = {event["userId"] for event in json.loads(Settings(_env_file=None).events_file.read_text())}
+    for entry in entries:
+        password = DEMO_PASSWORDS[entry["email"]]
+        assert f"`{password}`" in readme, f"README does not list the password for {entry['email']}"
+        assert hasher.verify(entry["password_hash"], password), entry["email"]
+        assert "password" not in {k for k in entry if k != "password_hash"} and entry["password_hash"].startswith("$argon2id$")
+    assert {e["id"] for e in entries} == owners
 
 
 def test_sessions_per_user_are_capped(app, client):
@@ -375,7 +408,3 @@ def test_health_needs_no_session_and_no_database(client, app, monkeypatch):
     assert (response.status_code, response.json()) == (200, {"status": "ok"})
 
 
-def test_empty_seed_password_variables_mean_unset(monkeypatch):
-    """docker compose passes "" for a password left out of .env: that must generate one, not fail."""
-    monkeypatch.setenv("PENGUWAVE_SEED_ADMIN_PASSWORD", "")
-    assert Settings(_env_file=None).seed_admin_password is None

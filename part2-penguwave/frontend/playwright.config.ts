@@ -34,10 +34,7 @@ export default defineConfig({
         PENGUWAVE_LOGIN_MAX_ATTEMPTS: '5',
         PENGUWAVE_SEED_DEMO_USERS: 'true',
         PENGUWAVE_SESSION_IDLE_MINUTES: '1', // the idle sign-out test waits for it (production: 30)
-        // Test-only passwords for the throwaway database (see e2e/helpers.ts).
-        PENGUWAVE_SEED_ADMIN_PASSWORD: 'e2e-admin-password',
-        PENGUWAVE_SEED_ANALYST_PASSWORD: 'e2e-analyst-password',
-        PENGUWAVE_SEED_VIEWER_PASSWORD: 'e2e-viewer-password',
+        // The demo users from data/seed_users.json (passwords in e2e/helpers.ts and the README).
       },
     },
     {

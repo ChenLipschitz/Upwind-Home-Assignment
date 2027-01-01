@@ -11,9 +11,9 @@ export const EVENT_COUNTS = {
   analyst: events.filter((e) => e.userId === 'usr-002').length,
 }
 
-// Test-only accounts seeded into the throwaway e2e database (playwright.config.ts).
-export const ADMIN = { email: 'admin@penguwave.io', password: 'e2e-admin-password' }
-export const ANALYST = { email: 'analyst@penguwave.io', password: 'e2e-analyst-password' }
+// The demo users seeded from data/seed_users.json into the throwaway e2e database (README "Demo users").
+export const ADMIN = { email: 'admin@penguwave.io', password: 'PenguWave-Admin-1' }
+export const ANALYST = { email: 'analyst@penguwave.io', password: 'PenguWave-Analyst-1' }
 
 export async function login(page: Page, email: string, password: string) {
   await page.goto('/')

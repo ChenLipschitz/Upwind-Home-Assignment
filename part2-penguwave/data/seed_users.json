@@ -1,0 +1,26 @@
+[
+  {
+    "id": "usr-001",
+    "email": "admin@penguwave.io",
+    "role": "admin",
+    "status": "active",
+    "password_hash": "$argon2id$v=19$m=65536,t=3,p=4$GIFaWANwuHe3wAtjAkoF5A$vYxtciZglLgr6h/5Ym+BuvRBiJ9VbOBOr44IRGXRxl4",
+    "must_change_password": false
+  },
+  {
+    "id": "usr-002",
+    "email": "analyst@penguwave.io",
+    "role": "analyst",
+    "status": "active",
+    "password_hash": "$argon2id$v=19$m=65536,t=3,p=4$rDtWiPcezR77d+ZMYHdlaw$wcjyGq4Z0+Hm3vGfqrWvX5rQLtEuznYiiX68dvNUJXM",
+    "must_change_password": false
+  },
+  {
+    "id": "usr-003",
+    "email": "viewer@penguwave.io",
+    "role": "viewer",
+    "status": "disabled",
+    "password_hash": "$argon2id$v=19$m=65536,t=3,p=4$W+uwXfu/wyVyjH8AQC3jPQ$on/e9wV05MO+tbv2YTcgHwV0UeNa2GBhOa5KYtT/zdY",
+    "must_change_password": false
+  }
+]

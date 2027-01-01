@@ -39,13 +39,11 @@ class Settings(BaseSettings):
     max_sessions_per_user: int = 10
     login_window_seconds: int = 300
 
-    # Demo users (admin/analyst/viewer matching mock_events.json) on an empty database. Off by
-    # default: a production database must never get a known demo admin. .env.example turns it on.
+    # Demo users (admin/analyst/viewer matching mock_events.json) on an empty database, loaded from
+    # the seed file, with the passwords listed in the README. Off by default: a production database
+    # must never get a known demo admin. .env.example turns it on for local testing.
     seed_demo_users: bool = False
-    # Optional seed passwords (12+ characters); generated and printed once when unset.
-    seed_admin_password: SecretStr | None = None
-    seed_analyst_password: SecretStr | None = None
-    seed_viewer_password: SecretStr | None = None
+    seed_users_file: Path = BACKEND_DIR.parent / "data" / "seed_users.json"
 
     # Interactive OpenAPI docs at /docs. Off by default: they advertise the API surface.
     enable_docs: bool = False

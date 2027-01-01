@@ -74,7 +74,8 @@ backend/app/
     error_handlers.py   Every error becomes {"error": "..."}; no stack traces or echoed input
     middleware.py       SecurityHeadersMiddleware, OriginCheckMiddleware (CSRF),
                         BodySizeLimitMiddleware (413 over 16 KB)
-  seed.py               Seeder: demo users on an empty DB, only if PENGUWAVE_SEED_DEMO_USERS=true
+  seed.py               Seeder: demo users from data/seed_users.json on an empty DB, only if
+                        PENGUWAVE_SEED_DEMO_USERS=true
 ```
 
 Frontend: the `ApiClient` class (`src/api.ts`) is the only code that talks to the server.
@@ -154,7 +155,7 @@ does today.
    change form. Any user can change their password from the **Change password** page. The change
    needs the current password (wrong → 400; guesses count against the login limits, so a stolen
    session can't be used to brute-force it), and it ends **every other session** of that user while
-   keeping this one. Demo users with *generated* (printed) passwords must change them too.
+   keeping this one. A seed-file entry can require the same with `"must_change_password": true`.
 8. `POST /api/auth/logout` deletes the session row and clears the cookie. A copied token stops
    working right away; our tests check this. The UI only shows "signed out" once the server has
    confirmed; if the request fails it says so and stays signed in, so a reload can't silently bring
@@ -328,11 +329,11 @@ proves it. `test_row_NN` tests are in
 
 * Only **front** is published, on `127.0.0.1:8080`. **back** and **db** are reachable on the
   internal Docker network only.
-* Demo users are off by default in `docker-compose.yml`, so a real deployment never gets a known
-  admin. `.env.example` turns them on for local testing, and the tester chooses the three
-  `PENGUWAVE_SEED_*_PASSWORD` values (12+ characters) in `.env`. A password left empty is generated
-  and printed to `docker compose logs back`, where the log keeps it, and that user must replace it
-  at first login.
+* Demo users come from `data/seed_users.json` (argon2id hashes; the passwords are in the README's
+  "Demo users"). They are off by default in `docker-compose.yml`, so a real deployment never gets a
+  known admin; `.env.example` turns them on for local testing. The seed file is validated at
+  startup: an entry that isn't an argon2id hash, has an unknown role or status, or has extra fields
+  stops the app.
 * The backend applies the database migrations on every start. A `pgdata` volume from before
   migrations existed is adopted (stamped at the baseline) and upgraded in place; no data is lost.
 * nginx overwrites `X-Forwarded-For` with the real client address, and the backend trusts that

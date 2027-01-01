@@ -1,5 +1,7 @@
+import json
 import os
 from collections.abc import Callable, Iterator
+from pathlib import Path
 
 import pytest
 from fastapi import FastAPI
@@ -8,6 +10,7 @@ from sqlalchemy import create_engine, text
 
 from app.config import Settings
 from app.main import create_app
+from app.services.password_hasher import PasswordHasher
 
 PASSWORDS = {
     "admin@penguwave.io": "admin-test-password",
@@ -15,6 +18,29 @@ PASSWORDS = {
     "viewer@penguwave.io": "viewer-test-password",
 }
 ADMIN, ANALYST, VIEWER = PASSWORDS
+
+
+def write_seed_file(path: Path, passwords: dict[str, str], **overrides) -> Path:
+    """A seed file like data/seed_users.json, for the given passwords."""
+    hasher = PasswordHasher()
+    users = [
+        ("usr-001", ADMIN, "admin", "active"),
+        ("usr-002", ANALYST, "analyst", "active"),
+        ("usr-003", VIEWER, "viewer", "disabled"),
+    ]
+    entries = [
+        {"id": i, "email": e, "role": r, "status": s, "password_hash": hasher.hash(passwords[e]),
+         "must_change_password": False, **overrides.get(e, {})}
+        for i, e, r, s in users
+    ]
+    path.write_text(json.dumps(entries))
+    return path
+
+
+@pytest.fixture(scope="session")
+def seed_file(tmp_path_factory) -> Path:
+    """The test users (PASSWORDS), hashed once for the whole run."""
+    return write_seed_file(tmp_path_factory.mktemp("seed") / "seed_users.json", PASSWORDS)
 
 
 # Run the whole suite against Postgres instead of SQLite:
@@ -34,16 +60,14 @@ def fresh_database(tmp_path) -> str:
 
 
 @pytest.fixture
-def settings(tmp_path) -> Settings:
+def settings(tmp_path, seed_file) -> Settings:
     return Settings(
         _env_file=None,  # tests must not depend on a developer's local .env
         database_url=fresh_database(tmp_path),
         cookie_secure=False,  # the test client talks plain http
         login_max_attempts=3,
         seed_demo_users=True,
-        seed_admin_password=PASSWORDS[ADMIN],
-        seed_analyst_password=PASSWORDS[ANALYST],
-        seed_viewer_password=PASSWORDS[VIEWER],
+        seed_users_file=seed_file,
     )
 
 

@@ -84,26 +84,21 @@ How the models were chosen and the results: [`part1-gmail-addon/MODELS.md`](part
 cd part2-penguwave && cp .env.example .env
 ```
 
-Edit `part2-penguwave/.env`:
-* `POSTGRES_PASSWORD`: any long random value (for example from `openssl rand -base64 24`).
-* **Passwords of your choice** for the three demo users: `PENGUWAVE_SEED_ADMIN_PASSWORD`,
-  `PENGUWAVE_SEED_ANALYST_PASSWORD` and `PENGUWAVE_SEED_VIEWER_PASSWORD`, 12+ characters each. The
-  repo contains no passwords, so you pick these.
-
-Then:
+In `part2-penguwave/.env`, set `POSTGRES_PASSWORD` to any long random value (for example from
+`openssl rand -base64 24`). Then:
 
 ```bash
 cd part2-penguwave && docker compose up --build
 ```
 
-Open http://localhost:8080 and sign in as `admin@penguwave.io` with the admin password you chose.
-If you left it empty, it was generated: `docker compose logs back` shows it. Demo users are created
-only on an empty database, so after a first start without passwords, run `docker compose down -v`
-and start again.
+Open http://localhost:8080 and sign in as `admin@penguwave.io` with the password
+`PenguWave-Admin-1`, or as `analyst@penguwave.io` with `PenguWave-Analyst-1`. These demo users
+come from `data/seed_users.json` (password hashes only). The full list is in
+[Demo users](part2-penguwave/README.md#demo-users).
 
 ### Without Docker (development)
 
-Backend, on SQLite (its `.env` turns demo users on; their passwords are printed once in the console):
+Backend, on SQLite (its `.env` turns on the same [demo users](part2-penguwave/README.md#demo-users)):
 
 ```bash
 cd part2-penguwave/backend && python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt && cp .env.example .env && .venv/bin/python -m app

@@ -27,26 +27,14 @@ published, on `127.0.0.1:8080`.
 cd part2-penguwave && cp .env.example .env
 ```
 
-In `.env`, set two things:
-* `POSTGRES_PASSWORD`: any long random value.
-* **Passwords of your choice** for the three demo users: `PENGUWAVE_SEED_ADMIN_PASSWORD`,
-  `PENGUWAVE_SEED_ANALYST_PASSWORD` and `PENGUWAVE_SEED_VIEWER_PASSWORD`, 12+ characters each. The
-  repo contains no passwords, so you pick these.
-
-Then:
+In `.env`, set `POSTGRES_PASSWORD` to any long random value. Then:
 
 ```bash
 cd part2-penguwave && docker compose up --build
 ```
 
-Open http://localhost:8080 and sign in as `admin@penguwave.io` (or `analyst@…`) with the password
-you chose. The `viewer@…` account starts disabled; an admin can enable it. If you left a password
-empty, it was generated: read it with `docker compose logs back`, and that user must choose a new one
-at first sign-in.
-
-Demo users are created only on an empty database. If you started once without passwords, reset the
-database with `docker compose down -v`, then run `docker compose up --build` again. More on the
-containers: [DESIGN.md](DESIGN.md#docker-setup-details-and-the-full-test-runs).
+Open http://localhost:8080 and sign in with a [demo user](#demo-users). More on the containers:
+[DESIGN.md](DESIGN.md#docker-setup-details-and-the-full-test-runs).
 
 ### Without Docker (development)
 
@@ -62,14 +50,24 @@ In a second terminal:
 cd part2-penguwave/frontend && npm install && npm run dev
 ```
 
-Open http://localhost:5173. The backend's `.env` turns on three demo users, and prints their
-passwords once in its console. To choose them yourself, set `PENGUWAVE_SEED_*_PASSWORD` in `.env`.
+Open http://localhost:5173 and sign in with a [demo user](#demo-users).
 
-| User | Role | Status | Owns events |
-|---|---|---|---|
-| `admin@penguwave.io` | admin | active | 21 |
-| `analyst@penguwave.io` | analyst | active | 17 |
-| `viewer@penguwave.io` | viewer | **disabled** (an admin can enable it) | 12 |
+### Demo users
+
+On the first start with an empty database, the backend creates these users from
+[`data/seed_users.json`](data/seed_users.json). That file holds only their argon2id password hashes;
+the passwords are here:
+
+| Email | Password | Role | Status | Owns events |
+|---|---|---|---|---|
+| `admin@penguwave.io` | `PenguWave-Admin-1` | admin | active | 21 |
+| `analyst@penguwave.io` | `PenguWave-Analyst-1` | analyst | active | 17 |
+| `viewer@penguwave.io` | `PenguWave-Viewer-1` | viewer | **disabled** (an admin can enable it) | 12 |
+
+These passwords are public, so they're for local testing only. Seeding runs only when
+`PENGUWAVE_SEED_DEMO_USERS=true`: both `.env.example` files set it, and `docker-compose.yml` leaves
+it off by default. Never turn it on in production. To start over with fresh demo users, reset the
+database: `docker compose down -v` for Docker, or delete `backend/penguwave.db` for development.
 
 ### Tests
 
@@ -180,7 +178,7 @@ details, including races and what a disabled user still sees:
   `-wal`/`-shm` files SQLite creates next to it are `0600` too: they hold recent writes, hashes included.)
 * **Secrets:** come from a secret manager, such as GCP Secret Manager or AWS Secrets Manager, never
   from files in the image. The demo seeder is off unless `PENGUWAVE_SEED_DEMO_USERS=true`: never set
-  it in production (it would also print passwords to stdout, which is the log stream in a container).
+  it in production, because the demo passwords are public.
   Create the first admin with a one-off command; it must change its password at first login. Rotate any secret that is ever exposed. The starter's
   hard-coded demo passwords remain in this repo's git history (the import commit). They work nowhere
   in this system, but rewrite history before publishing a real deployment's repo.

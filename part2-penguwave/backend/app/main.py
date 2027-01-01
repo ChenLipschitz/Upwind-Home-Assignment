@@ -22,7 +22,7 @@ def create_app(settings: Settings | None = None, events: EventRepository | None 
     @asynccontextmanager
     async def lifespan(_: FastAPI):
         container.database.create_schema()
-        Seeder(container.database, container.hasher, settings).seed_if_empty()
+        Seeder(container.database, settings).seed_if_empty()
         yield
         container.database.dispose()
 

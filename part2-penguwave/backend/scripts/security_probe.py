@@ -3,11 +3,10 @@
 Run it against a throwaway instance, never your dev database (it creates users and locks accounts):
 
     rm -f /tmp/probe.db && PENGUWAVE_PORT=3002 PENGUWAVE_COOKIE_SECURE=true PENGUWAVE_SEED_DEMO_USERS=true \
-      PENGUWAVE_DATABASE_URL=sqlite:////tmp/probe.db PENGUWAVE_LOGIN_MAX_ATTEMPTS=12 \
-      PENGUWAVE_SEED_ADMIN_PASSWORD=probe-admin-password \
-      PENGUWAVE_SEED_ANALYST_PASSWORD=probe-analyst-password \
-      PENGUWAVE_SEED_VIEWER_PASSWORD=probe-viewer-password .venv/bin/python -m app &
+      PENGUWAVE_DATABASE_URL=sqlite:////tmp/probe.db PENGUWAVE_LOGIN_MAX_ATTEMPTS=12 .venv/bin/python -m app &
     python3 scripts/security_probe.py /tmp/probe.db ../data/mock_events.json
+
+It signs in as the demo users from data/seed_users.json (passwords in the README, "Demo users").
 """
 
 import http.client
@@ -20,7 +19,7 @@ import time
 
 HOST, PORT = "127.0.0.1", 3002
 DB = sys.argv[1]
-PW = {"admin": "probe-admin-password", "analyst": "probe-analyst-password", "viewer": "probe-viewer-password"}
+PW = {"admin": "PenguWave-Admin-1", "analyst": "PenguWave-Analyst-1", "viewer": "PenguWave-Viewer-1"}
 EVENTS = json.load(open(sys.argv[2]))
 results: list[tuple[str, bool, str]] = []
 

@@ -8,7 +8,7 @@ from sqlalchemy import text
 
 from app.config import Settings
 from app.main import create_app
-from tests.conftest import ADMIN, ANALYST, PASSWORDS
+from tests.conftest import ADMIN, ANALYST, PASSWORDS, VIEWER, write_seed_file
 
 NEW = "a-brand-new-password"
 CHANGE_REQUIRED = {"error": "Change your password to continue"}
@@ -99,20 +99,19 @@ def test_a_user_created_by_an_admin_must_change_the_password_first(app, admin):
     assert user.post("/api/auth/logout").status_code == 200
 
 
-def test_seeded_users_with_generated_passwords_must_change_them(tmp_path, capsys):
-    """A generated seed password was printed to a console or a container log."""
+def test_a_seed_entry_can_require_a_password_change(tmp_path):
+    """must_change_password in the seed file is honoured: that user must choose their own first."""
+    seed = write_seed_file(tmp_path / "seed.json", PASSWORDS, **{ANALYST: {"must_change_password": True}})
     settings = Settings(
         _env_file=None,
         database_url=f"sqlite:///{tmp_path / 'seed.db'}",
+        cookie_secure=False,  # the test client talks plain http
         seed_demo_users=True,
-        seed_admin_password=PASSWORDS[ADMIN],  # chosen by the operator: no forced change
+        seed_users_file=seed,
     )
     with TestClient(create_app(settings)) as client:
         with client.app.state.container.database.session() as db:
             flags = dict(db.execute(text("SELECT email, must_change_password FROM users")).all())
-    assert {email: bool(flag) for email, flag in flags.items()} == {
-        ADMIN: False,
-        ANALYST: True,
-        "viewer@penguwave.io": True,
-    }
-    assert "Generated passwords" in capsys.readouterr().out
+        assert {email: bool(flag) for email, flag in flags.items()} == {ADMIN: False, ANALYST: True, VIEWER: False}
+        client.post("/api/auth/login", json={"email": ANALYST, "password": PASSWORDS[ANALYST]})
+        assert client.get("/api/events").status_code == 403  # change your password first
