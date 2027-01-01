@@ -27,14 +27,26 @@ published, on `127.0.0.1:8080`.
 cd part2-penguwave && cp .env.example .env
 ```
 
-In `.env`, set `POSTGRES_PASSWORD`. For the demo users, also set `PENGUWAVE_SEED_DEMO_USERS=true`
-and the three `PENGUWAVE_SEED_*_PASSWORD` values (12+ characters). Then:
+In `.env`, set two things:
+* `POSTGRES_PASSWORD`: any long random value.
+* **Passwords of your choice** for the three demo users: `PENGUWAVE_SEED_ADMIN_PASSWORD`,
+  `PENGUWAVE_SEED_ANALYST_PASSWORD` and `PENGUWAVE_SEED_VIEWER_PASSWORD`, 12+ characters each. The
+  repo contains no passwords, so you pick these.
+
+Then:
 
 ```bash
 cd part2-penguwave && docker compose up --build
 ```
 
-Open http://localhost:8080. More on the containers: [DESIGN.md](DESIGN.md#docker-setup-details-and-the-full-test-runs).
+Open http://localhost:8080 and sign in as `admin@penguwave.io` (or `analyst@…`) with the password
+you chose. The `viewer@…` account starts disabled; an admin can enable it. If you left a password
+empty, it was generated: read it with `docker compose logs back`, and that user must choose a new one
+at first sign-in.
+
+Demo users are created only on an empty database. If you started once without passwords, reset the
+database with `docker compose down -v`, then run `docker compose up --build` again. More on the
+containers: [DESIGN.md](DESIGN.md#docker-setup-details-and-the-full-test-runs).
 
 ### Without Docker (development)
 

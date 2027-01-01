@@ -84,15 +84,22 @@ How the models were chosen and the results: [`part1-gmail-addon/MODELS.md`](part
 cd part2-penguwave && cp .env.example .env
 ```
 
-Set `POSTGRES_PASSWORD` in `part2-penguwave/.env` (for example from `openssl rand -base64 24`).
-For demo users, also set `PENGUWAVE_SEED_DEMO_USERS=true` and the three
-`PENGUWAVE_SEED_*_PASSWORD` values (12+ characters). Then:
+Edit `part2-penguwave/.env`:
+* `POSTGRES_PASSWORD`: any long random value (for example from `openssl rand -base64 24`).
+* **Passwords of your choice** for the three demo users: `PENGUWAVE_SEED_ADMIN_PASSWORD`,
+  `PENGUWAVE_SEED_ANALYST_PASSWORD` and `PENGUWAVE_SEED_VIEWER_PASSWORD`, 12+ characters each. The
+  repo contains no passwords, so you pick these.
+
+Then:
 
 ```bash
 cd part2-penguwave && docker compose up --build
 ```
 
-Open http://localhost:8080 and sign in as `admin@penguwave.io` with the password you set.
+Open http://localhost:8080 and sign in as `admin@penguwave.io` with the admin password you chose.
+If you left it empty, it was generated: `docker compose logs back` shows it. Demo users are created
+only on an empty database, so after a first start without passwords, run `docker compose down -v`
+and start again.
 
 ### Without Docker (development)
 

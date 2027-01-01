@@ -328,10 +328,11 @@ proves it. `test_row_NN` tests are in
 
 * Only **front** is published, on `127.0.0.1:8080`. **back** and **db** are reachable on the
   internal Docker network only.
-* Demo users are off by default. To get them, set `PENGUWAVE_SEED_DEMO_USERS=true` and the three
-  `PENGUWAVE_SEED_*_PASSWORD` values (12+ characters) in `.env`. A password you leave empty is
-  generated and printed to `docker compose logs back`, where the log keeps it, and that user must
-  replace it at first login.
+* Demo users are off by default in `docker-compose.yml`, so a real deployment never gets a known
+  admin. `.env.example` turns them on for local testing, and the tester chooses the three
+  `PENGUWAVE_SEED_*_PASSWORD` values (12+ characters) in `.env`. A password left empty is generated
+  and printed to `docker compose logs back`, where the log keeps it, and that user must replace it
+  at first login.
 * The backend applies the database migrations on every start. A `pgdata` volume from before
   migrations existed is adopted (stamped at the baseline) and upgraded in place; no data is lost.
 * nginx overwrites `X-Forwarded-For` with the real client address, and the backend trusts that
