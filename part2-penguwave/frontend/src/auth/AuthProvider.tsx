@@ -82,13 +82,9 @@ export default function AuthProvider({ children, timing = DEFAULT_IDLE_TIMING }:
     }
   }, []);
 
-  const changePassword = useCallback(async (currentPassword: string, newPassword: string) => {
-    setUser(await api.changePassword(currentPassword, newPassword));
-  }, []);
-
   const value = useMemo(
-    () => ({ user, notice, idleWarning, login, logout, changePassword }),
-    [user, notice, idleWarning, login, logout, changePassword]
+    () => ({ user, notice, idleWarning, login, logout }),
+    [user, notice, idleWarning, login, logout]
   );
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

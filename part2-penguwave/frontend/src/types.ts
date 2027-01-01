@@ -23,6 +23,4 @@ export interface User {
   email: string;
   role: Role;
   status: UserStatus;
-  /** An admin chose the current password (new account or reset): the user must replace it first. */
-  must_change_password: boolean;
 }

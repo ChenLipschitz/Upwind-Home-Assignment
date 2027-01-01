@@ -14,29 +14,18 @@ export default function Navbar() {
       </div>
       {user && (
         <div className="navbar-links">
-          {/* Until an admin-chosen password is replaced, the change form is the only page. */}
-          {!user.must_change_password && (
-            <Link
-              to="/events"
-              className={location.pathname.startsWith("/events") ? "active" : ""}
-            >
-              Events
-            </Link>
-          )}
-          {user.role === "admin" && !user.must_change_password && (
+          <Link
+            to="/events"
+            className={location.pathname.startsWith("/events") ? "active" : ""}
+          >
+            Events
+          </Link>
+          {user.role === "admin" && (
             <Link
               to="/users"
               className={location.pathname === "/users" ? "active" : ""}
             >
               Users
-            </Link>
-          )}
-          {!user.must_change_password && (
-            <Link
-              to="/account/password"
-              className={location.pathname === "/account/password" ? "active" : ""}
-            >
-              Change password
             </Link>
           )}
           <span className="navbar-user">

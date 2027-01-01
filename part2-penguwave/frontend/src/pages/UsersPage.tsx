@@ -20,11 +20,6 @@ export default function UsersPage() {
   const [newPassword, setNewPassword] = useState("");
   const [newRole, setNewRole] = useState<Role>("analyst");
 
-  // Password reset: a temporary password the user must replace at their next login.
-  const [resetFor, setResetFor] = useState<User | null>(null);
-  const [resetPassword, setResetPassword] = useState("");
-  const [notice, setNotice] = useState<string | null>(null);
-
   const load = useCallback(() => {
     const thisLoad = ++latestLoad.current;
     api.getUsers().then(
@@ -42,7 +37,6 @@ export default function UsersPage() {
   /** Runs a change against the API, then reloads the list (the server is the source of truth). */
   const run = async (action: () => Promise<unknown>) => {
     setError(null);
-    setNotice(null);
     setBusy(true);
     try {
       await action();
@@ -67,18 +61,6 @@ export default function UsersPage() {
     }
   };
 
-  const handleReset = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!resetFor) return;
-    const target = resetFor;
-    const ok = await run(() => api.resetPassword(target.id, resetPassword));
-    if (ok) {
-      setResetFor(null);
-      setResetPassword("");
-      setNotice(`Password reset for ${target.email}. They were signed out and must choose a new password at their next login.`);
-    }
-  };
-
   const handleDelete = (user: User) => {
     if (window.confirm(`Delete ${user.email}? This cannot be undone.`)) {
       void run(() => api.deleteUser(user.id));
@@ -95,36 +77,6 @@ export default function UsersPage() {
       </div>
 
       {error && <p className="form-error" role="alert">{error}</p>}
-      {notice && <p className="form-notice" role="status">{notice}</p>}
-
-      {resetFor && (
-        <div style={{ border: "1px solid #ddd", padding: 16, marginBottom: 20, background: "#fafafa" }}>
-          <h3 style={{ marginBottom: 12 }}>Reset password for {resetFor.email}</h3>
-          <form onSubmit={handleReset}>
-            <div style={{ marginBottom: 12 }}>
-              <label htmlFor="reset-password">Temporary password (at least {PASSWORD_MIN} characters)</label>
-              <input
-                id="reset-password"
-                type="password"
-                value={resetPassword}
-                onChange={(e) => setResetPassword(e.target.value)}
-                autoComplete="new-password"
-                minLength={PASSWORD_MIN}
-                maxLength={128}
-                required
-              />
-            </div>
-            <div style={{ display: "flex", gap: 12 }}>
-              <button type="submit" className="btn-primary" disabled={busy}>
-                Reset password
-              </button>
-              <button type="button" onClick={() => setResetFor(null)}>
-                Cancel
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
 
       {showForm && (
         <div style={{ border: "1px solid #ddd", padding: 16, marginBottom: 20, background: "#fafafa" }}>
@@ -210,7 +162,6 @@ export default function UsersPage() {
                   </td>
                   <td>
                     <span style={{ color: user.status === "active" ? "green" : "#999" }}>{user.status}</span>
-                    {user.must_change_password && <span className="muted"> · must change password</span>}
                   </td>
                   <td>
                     <div style={{ display: "flex", gap: 12 }}>
@@ -224,16 +175,6 @@ export default function UsersPage() {
                         }
                       >
                         {user.status === "active" ? "Disable" : "Enable"}
-                      </button>
-                      <button
-                        className="btn-link"
-                        disabled={isMe || busy}
-                        onClick={() => {
-                          setResetPassword("");
-                          setResetFor(user);
-                        }}
-                      >
-                        Reset password
                       </button>
                       <button className="btn-link danger" disabled={isMe || busy} onClick={() => handleDelete(user)}>
                         Delete

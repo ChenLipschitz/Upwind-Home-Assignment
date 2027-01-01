@@ -188,11 +188,3 @@ On top of what the assignment asks for; most of it was added after a code review
 * **Supply chain:** hash-pinned Python dependencies, and Docker base images pinned by digest.
 * **SQLite files** created owner-only (`0600`), so the password hashes aren't world-readable.
 * **Containers:** non-root, read-only filesystems, and a database on an internal network only.
-
-## Known limitations
-
-* **The login rate limiter is in memory.** It resets on restart and isn't shared between servers
-  (production: Redis).
-* **No MFA, and no password reset by email.** A forgotten password needs an admin's reset.
-* **Events come from a JSON file kept in memory,** searched by substring. A database would run the
-  same owner-filtered query (`WHERE user_id = :owner`) with a text index.
