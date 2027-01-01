@@ -76,7 +76,7 @@ def get_session_token(request: Request, container: ContainerDep) -> str | None:
 SessionTokenDep = Annotated[str | None, Depends(get_session_token)]
 
 
-def get_signed_in_user(auth: AuthServiceDep, token: SessionTokenDep, db: DbDep) -> User:
+def get_current_user(auth: AuthServiceDep, token: SessionTokenDep, db: DbDep) -> User:
     """The session check is its own short transaction, committed before the endpoint runs: a
     refreshed last-seen time survives even if the request then fails, and the deletion of an
     expired or revoked session is kept even though the request answers 401."""
@@ -84,19 +84,6 @@ def get_signed_in_user(auth: AuthServiceDep, token: SessionTokenDep, db: DbDep) 
         return auth.authenticate(token)
     finally:
         db.commit()
-
-
-# Any valid session, even one whose user must still replace an admin-chosen password. Only for
-# the routes that make that possible: who am I, and change my password.
-SignedInUser = Annotated[User, Depends(get_signed_in_user)]
-
-PASSWORD_CHANGE_REQUIRED = "Change your password to continue"
-
-
-def get_current_user(user: SignedInUser) -> User:
-    if user.must_change_password:
-        raise ForbiddenError(PASSWORD_CHANGE_REQUIRED)
-    return user
 
 
 CurrentUser = Annotated[User, Depends(get_current_user)]

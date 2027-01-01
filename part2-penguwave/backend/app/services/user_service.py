@@ -4,7 +4,7 @@ from datetime import UTC, datetime
 from app.domain.enums import Role, UserStatus
 from app.domain.errors import ConflictError, ForbiddenError, NotFoundError, ValidationError
 from app.domain.models import User
-from app.domain.schemas import PasswordReset, UserCreate, UserUpdate
+from app.domain.schemas import UserCreate, UserUpdate
 from app.repositories.session_repository import SessionRepository
 from app.repositories.user_repository import UserRepository
 from app.services.audit_log import AuditLog
@@ -42,7 +42,6 @@ class UserService:
             role=data.role,
             status=UserStatus.ACTIVE,
             created_at=datetime.now(UTC),
-            must_change_password=True,  # the admin knows this password: the user replaces it
         )
         return self._users.add(user)  # raises ConflictError if a concurrent request took the email
 
@@ -61,20 +60,6 @@ class UserService:
         if not self._users.update_guarded(user, actor.id, changes, keep_another_admin=loses_admin):
             self._raise_guard_failure(actor, user_id)
         # Privileges changed: end every session of that user, on every device.
-        self._sessions.delete_for_user(user.id)
-        return user
-
-    def reset_password(self, actor: User, user_id: str, data: PasswordReset) -> User:
-        """Sets a temporary password the user must replace at their next login, and ends all their
-        sessions: the way to recover a leaked or forgotten password without deleting the account."""
-        self._audit.record("user.password_reset", actor.id, user_id)
-        password_hash = self._hasher.hash(data.password)  # before any DB access (see create)
-        user = self._get(user_id)
-        if user.id == actor.id:
-            raise ValidationError("Change your own password from your account, not here")
-        values = {"password_hash": password_hash, "must_change_password": True}
-        if not self._users.update_guarded(user, actor.id, values, keep_another_admin=False):
-            self._raise_guard_failure(actor, user_id)
         self._sessions.delete_for_user(user.id)
         return user
 

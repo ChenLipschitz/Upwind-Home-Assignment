@@ -3,7 +3,7 @@ import secrets
 from datetime import UTC, datetime, timedelta
 
 from app.config import Settings
-from app.domain.errors import AuthenticationError, RateLimitedError, ValidationError
+from app.domain.errors import AuthenticationError, RateLimitedError
 from app.domain.models import Session, User
 from app.repositories.session_repository import SessionRepository
 from app.repositories.user_repository import UserRepository
@@ -107,22 +107,6 @@ class AuthService:
 
         if now - session.last_seen_at >= TOUCH_INTERVAL:
             session.last_seen_at = now
-        return user
-
-    def change_password(self, user: User, current: str, new: str, client_ip: str, token: str | None) -> User:
-        """The user's own change. Ends their other sessions (a thief's included) and keeps this one."""
-        self._audit.record("password.change", actor=user.id, ip=client_ip)
-        # Same limiter as login: a stolen session must not become a way to guess the password.
-        if not self._limiter.try_acquire(user.email, client_ip):
-            raise RateLimitedError("Too many attempts. Try again later.")
-        if not self._hasher.verify(user.password_hash, current):
-            raise ValidationError("Current password is incorrect")
-        if new == current:
-            raise ValidationError("Choose a password different from the current one")
-        self._limiter.record_success(user.email, client_ip)
-        user.password_hash = self._hasher.hash(new)
-        user.must_change_password = False
-        self._sessions.delete_for_user(user.id, except_token_hash=hash_token(token) if token else None)
         return user
 
     def logout(self, token: str | None) -> None:

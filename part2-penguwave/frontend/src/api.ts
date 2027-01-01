@@ -102,20 +102,6 @@ class ApiClient {
     }
   }
 
-  /** The user's own change. The server ends their other sessions and keeps this one. */
-  changePassword(currentPassword: string, newPassword: string) {
-    return this.request<User>(
-      "POST",
-      "/api/auth/password",
-      { current_password: currentPassword, new_password: newPassword }
-    );
-  }
-
-  /** Admin: a temporary password the user must replace at next login; ends their sessions. */
-  resetPassword(id: string, password: string) {
-    return this.request<User>("POST", `/api/users/${encodeURIComponent(id)}/password`, { password });
-  }
-
   getUsers() {
     return this.requestPage<User>(`/api/users?limit=${PAGE_SIZE}`);
   }

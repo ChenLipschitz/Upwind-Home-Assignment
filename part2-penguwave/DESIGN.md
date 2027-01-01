@@ -43,10 +43,11 @@ backend/app/
                         PasswordHasher, LoginRateLimiter), built once per app
   database.py           Database: engine + one transaction per request (commit, or roll back on error);
                         on startup, applies the Alembic migrations (adopting databases made before them)
-  migrations/           Alembic: env.py + versions/ (0001 initial schema, 0002 must_change_password)
+  migrations/           Alembic: env.py + versions/ (0001 initial schema; 0002/0003 added and later
+                        dropped a column for a password-change feature that was removed)
   domain/
     enums.py            Role, UserStatus, Severity
-    models.py           ORM tables: User (with must_change_password), Session (token hash, idle/absolute expiry)
+    models.py           ORM tables: User, Session (token hash, idle/absolute expiry)
     schemas.py          API shapes. Requests forbid unknown fields; UserOut has no password field
     errors.py           AppError → ValidationError 400, AuthenticationError 401, ForbiddenError 403,
                         NotFoundError 404, ConflictError 409, RateLimitedError 429
@@ -57,8 +58,8 @@ backend/app/
     event_repository.py EventRepository (abstract, find(EventFilter) with the owner filter in the
                         query) + InMemoryEventRepository + JsonEventRepository
   services/             Business logic, no HTTP
-    auth_service.py     AuthService: login / authenticate / change own password / logout
-    user_service.py     UserService: CRUD, password reset + "don't lock yourself out" rules
+    auth_service.py     AuthService: login / authenticate / logout
+    user_service.py     UserService: CRUD + "don't lock yourself out" rules
     event_service.py    EventService: what a user may see
     password_hasher.py  PasswordHasher (argon2id, dummy hash for constant time, capped concurrency)
     rate_limiter.py     LoginRateLimiter (atomic sliding window per account+client, account, client,
@@ -68,8 +69,7 @@ backend/app/
     access_policy.py    AccessPolicy: all authorization rules in one class
     device_cookie.py    DeviceCookies: signed per-account cookie that exempts known browsers from lockout
   api/
-    dependencies.py     Builds request-scoped services; get_signed_in_user, get_current_user (refuses a
-                        pending password change); require_admin
+    dependencies.py     Builds request-scoped services; get_current_user; require_admin
     *_router.py         Thin HTTP layer: parse → call service → return schema
     error_handlers.py   Every error becomes {"error": "..."}; no stack traces or echoed input
     middleware.py       SecurityHeadersMiddleware, OriginCheckMiddleware (CSRF),
@@ -148,15 +148,7 @@ does today.
    for 5 minutes, it sends one `/me` so the server's idle clock agrees; an idle tab sends nothing.
    When the user returns to the tab, one `/me` (at most once a minute) catches a session the server
    ended meanwhile, for example a user an admin disabled.
-7. **Passwords an admin chose must be replaced.** A user an admin created, or whose password an admin
-   reset, has `must_change_password` set: until they choose their own with
-   `POST /api/auth/password {current_password, new_password}`, every route except `/me`, `/logout`
-   and that one answers **403** *"Change your password to continue"*, and the app shows only the
-   change form. Any user can change their password from the **Change password** page. The change
-   needs the current password (wrong → 400; guesses count against the login limits, so a stolen
-   session can't be used to brute-force it), and it ends **every other session** of that user while
-   keeping this one. A seed-file entry can require the same with `"must_change_password": true`.
-8. `POST /api/auth/logout` deletes the session row and clears the cookie. A copied token stops
+7. `POST /api/auth/logout` deletes the session row and clears the cookie. A copied token stops
    working right away; our tests check this. The UI only shows "signed out" once the server has
    confirmed; if the request fails it says so and stays signed in, so a reload can't silently bring
    the session back.
@@ -186,11 +178,10 @@ UX; calling the API directly gets the same answer. Rules live in
 | Endpoint | admin | analyst / viewer | logged out |
 |---|---|---|---|
 | `GET /api/health` (container healthcheck, no session, no DB) | ✔ | ✔ | ✔ |
-| `GET /api/auth/me`, `POST /api/auth/logout`, `POST /api/auth/password` (own password) | ✔ | ✔ | 401 |
+| `GET /api/auth/me`, `POST /api/auth/logout` | ✔ | ✔ | 401 |
 | `GET /api/events?q=&severity=&limit=&offset=` | all 50 | **only events with `userId` = their id** (search and totals too) | 401 |
 | `GET /api/events/{id}` | any | their own; someone else's → **404** | 401 |
-| `GET/POST/PATCH/DELETE /api/users…`, `POST /api/users/{id}/password` (reset) | ✔ | **403** | 401 |
-| any route but `/me`, `/logout`, `/password`, while `must_change_password` | 403 | 403 | 401 |
+| `GET/POST/PATCH/DELETE /api/users…` | ✔ | **403** | 401 |
 
 * **No access to other users' data:** the event list is filtered on the server by owner, **inside the
   repository query** (`EventFilter.owner_id`, taken from `AccessPolicy.event_owner_filter`, never from
@@ -202,12 +193,9 @@ UX; calling the API directly gets the same answer. Rules live in
   schemas accept only `email/password/role` on create and `role/status` on update. Unknown fields,
   roles outside `admin|analyst|viewer` and statuses outside `active|disabled` get 400. Nobody can set
   their own `id` or `status`, or change their password hash.
-* **Safety rules in `UserService`:** an admin can't change, reset or delete their own account (they
-  use **Change password** like everyone), and the last active admin can't be removed. A changed role
-  or status, a password reset, or a deletion **ends every session of that user on every device**, so
-  the change applies on their very next request. A reset sets a temporary password the user must
-  replace at their next login: the way to recover a leaked or forgotten password without deleting
-  the account.
+* **Safety rules in `UserService`:** an admin can't change or delete their own account, and the
+  last active admin can't be removed. A changed role or status, or a deletion, **ends every session
+  of that user on every device**, so the change applies on their very next request.
 * **What a disabled user still sees:** disabling, demoting or deleting a user ends all their
   sessions immediately, and their next request gets 401. A page they already have open keeps what it
   had loaded until then; data that was already displayed can't be taken back. The idle timer, the
@@ -271,7 +259,6 @@ purpose:
 | `POST /api/users` validation | **409** for a duplicate email; **400** for bad or unknown fields | Clear, distinct errors |
 | — | **429** after repeated failed logins | Brute-force protection |
 | — | `GET /api/events?severity=HIGH&q=ssh` | Server-side filter and search (title, description, asset hostname; `q` ≤ 200 characters) inside the owner filter |
-| — | `POST /api/auth/password`, `POST /api/users/{id}/password`; `must_change_password` on users | Self-service change and admin reset ([login flow](#login-and-session-flow), step 7) |
 | Pagination "not required" | `?limit=` (1–500, default 100) and `?offset=` (up to 1,000,000) on `/api/events` and `/api/users`; total in `X-Total-Count`. Unknown query parameters → 400 | Bounded responses; nothing user-controlled reaches a sort or query |
 | — | No `/path/` → `/path` redirects (404 instead) | Redirects would echo the client's `Host` header |
 | — | **413** for request bodies over 16 KB (declared or streamed) | Bounds memory per request |
@@ -300,7 +287,6 @@ proves it. `test_row_NN` tests are in
 | T7 | Sessions that outlive access | 30 min idle, 8 h absolute; logout, disable, role change and delete end every session | `test_row_05…`, `test_row_06…`, `test_deleting_a_user_ends_their_live_session` |
 | T8 | Stored or reflected XSS | Text-only rendering; strict CSP on the page | `test_row_07…`, `EventsPage.test.tsx`, e2e "strict CSP blocks injected scripts" |
 | T9 | Leaked secrets and internals | No password fields in responses; safe errors; no SQL values in logs; escaped audit lines | `test_row_12…`, `test_user_controlled_text_cannot_forge_audit_lines` |
-| T10 | A password someone else knows | Forced change after an admin-chosen password; self-service change ends other sessions | `test_passwords.py` |
 | D1 | CSRF | `SameSite=Strict` + Origin / `Sec-Fetch-Site` check on every write; CORS closed | `test_row_08…`, e2e CSRF from same-site and cross-site pages |
 | D2 | SQL injection | ORM and parameterised queries only; unknown query parameters → 400 | `test_lists_are_paginated_with_a_total`, security probe |
 | D5 | Flooding during an incident | Bodies over 16 KB → 413; paginated lists; capped argon2 concurrency and sessions per user | `test_oversized_bodies_are_refused_before_being_read`, `test_sessions_per_user_are_capped` |
@@ -312,16 +298,18 @@ proves it. `test_row_NN` tests are in
 * The starter's demo passwords remain in git history. They work nowhere here.
 * The meaning of `userId` is an assumption to confirm.
 * No MFA or SSO (production items).
+* No password change or reset: the admin chooses each user's first password, and a leaked or
+  forgotten one can only be fixed by deleting and recreating the user.
 
 ## Security testing done
 
 | Check | Tool | Result |
 |---|---|---|
-| Backend: every row of the [test plan](backend/tests/test_threat_plan.py), authentication, authorization, CSRF, headers, persistence, races, limits, audit outcomes and escaping, a forced database error | `pytest` (SQLite, and Postgres with 3 SQLite-only tests skipped) | 88 / 88 pass |
-| Frontend: hostile event text renders as text; logout only on server confirmation; a 401 signs out with an explanation, a stale 401 from a previous session doesn't; idle timer warns, signs out at the limit, stays quiet while idle, throttles keep-alives; non-admins are redirected from `/users`; a pending password change shows only the change form; the new passwords must match; search and severity go to the server (debounced) | Vitest + Testing Library | 17 / 17 pass |
-| End-to-end in Chrome against the production build: every role, user management, two-device demotion, a disabled user signed out as soon as they return to the tab, a real idle sign-out after the limit with no background requests, CSRF from same-site and cross-site attacker pages, lockout, CSP, headers, body limit, forced password change for admin-created users, admin reset, own change signing out other devices | Playwright | 17 / 17 pass |
+| Backend: every row of the [test plan](backend/tests/test_threat_plan.py), authentication, authorization, CSRF, headers, persistence, races, limits, audit outcomes and escaping, a forced database error | `pytest` (SQLite, and Postgres with 3 SQLite-only tests skipped) | 80 / 80 pass |
+| Frontend: hostile event text renders as text; logout only on server confirmation; a 401 signs out with an explanation, a stale 401 from a previous session doesn't; idle timer warns, signs out at the limit, stays quiet while idle, throttles keep-alives; non-admins are redirected from `/users`; search and severity go to the server (debounced) | Vitest + Testing Library | 15 / 15 pass |
+| End-to-end in Chrome against the production build: every role, user management, two-device demotion, a disabled user signed out as soon as they return to the tab, a real idle sign-out after the limit with no background requests, CSRF from same-site and cross-site attacker pages, lockout, CSP, headers, body limit | Playwright | 15 / 15 pass |
 | **Mutation checks:** protections deliberately removed one at a time (Origin check, unknown-field rejection, event ownership, each admin guard, session revocation, the limiter's lock, the stale-401 guard, text-only rendering) | the suites above | every mutation makes a test fail |
-| Live attack run against a running server (`backend/scripts/security_probe.py`) | Python script, raw HTTP | 74 / 74 pass |
+| Live attack run against a running server (`backend/scripts/security_probe.py`) | Python script, raw HTTP | 67 / 67 pass |
 | Dependency and code scans | `pip-audit`, `bandit`, `npm audit --omit=dev` | no findings |
 | Independent reviews: 4 reviewers mapping the threat document to the code, then 5 reviewers on correctness, security, frontend, tests and docs | review | every confirmed finding fixed |
 

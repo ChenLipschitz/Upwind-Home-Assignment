@@ -30,7 +30,7 @@ def write_seed_file(path: Path, passwords: dict[str, str], **overrides) -> Path:
     ]
     entries = [
         {"id": i, "email": e, "role": r, "status": s, "password_hash": hasher.hash(passwords[e]),
-         "must_change_password": False, **overrides.get(e, {})}
+         **overrides.get(e, {})}
         for i, e, r, s in users
     ]
     path.write_text(json.dumps(entries))
@@ -107,10 +107,7 @@ def analyst(login) -> TestClient:
 
 
 def create_ready_user(app: FastAPI, admin: TestClient, user: dict) -> str:
-    """Creates a user through the admin API and marks their password as their own, as if they had
-    already replaced the admin-chosen one. Returns the new user's id."""
+    """Creates a user through the admin API. Returns the new user's id."""
     response = admin.post("/api/users", json=user)
     assert response.status_code == 201, response.text
-    with app.state.container.database.session() as db:
-        db.execute(text("UPDATE users SET must_change_password = false WHERE id = :id"), {"id": response.json()["id"]})
     return response.json()["id"]

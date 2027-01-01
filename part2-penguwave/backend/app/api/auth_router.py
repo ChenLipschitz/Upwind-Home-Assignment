@@ -1,8 +1,8 @@
 from fastapi import APIRouter, Request, Response
 
-from app.api.dependencies import AuthServiceDep, ContainerDep, SessionTokenDep, SignedInUser
+from app.api.dependencies import AuthServiceDep, ContainerDep, CurrentUser, SessionTokenDep
 from app.config import Settings
-from app.domain.schemas import LoginRequest, LoginResponse, Message, PasswordChange, UserOut
+from app.domain.schemas import LoginRequest, LoginResponse, Message, UserOut
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
@@ -58,14 +58,6 @@ def logout(response: Response, auth: AuthServiceDep, token: SessionTokenDep, con
 
 
 @router.get("/me")
-def me(user: SignedInUser, response: Response, container: ContainerDep) -> UserOut:
+def me(user: CurrentUser, response: Response, container: ContainerDep) -> UserOut:
     announce_idle_limit(response, container.settings)
     return UserOut.model_validate(user)
-
-
-@router.post("/password")
-def change_password(
-    body: PasswordChange, request: Request, user: SignedInUser, auth: AuthServiceDep, token: SessionTokenDep
-) -> UserOut:
-    client_ip = request.client.host if request.client else "unknown"
-    return UserOut.model_validate(auth.change_password(user, body.current_password, body.new_password, client_ip, token))

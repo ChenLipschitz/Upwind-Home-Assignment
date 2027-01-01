@@ -15,7 +15,7 @@ def test_login_sets_httponly_strict_cookie_and_never_returns_the_token(client):
     response = client.post("/api/auth/login", json={"email": ADMIN, "password": PASSWORDS[ADMIN]})
     assert response.status_code == 200
     assert response.json() == {
-        "user": {"id": "usr-001", "email": ADMIN, "role": "admin", "status": "active", "must_change_password": False}
+        "user": {"id": "usr-001", "email": ADMIN, "role": "admin", "status": "active"}
     }
     cookie = response.headers["set-cookie"]
     assert "HttpOnly" in cookie and "SameSite=strict" in cookie and "Path=/api" in cookie

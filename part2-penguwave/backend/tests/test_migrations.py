@@ -25,13 +25,13 @@ def test_migrations_build_exactly_the_schema_the_models_describe(tmp_path):
     with engine.connect() as connection:
         context = MigrationContext.configure(connection, opts={"compare_type": True})
         assert compare_metadata(context, Base.metadata) == []  # nothing for autogenerate to add
-        assert context.get_current_revision() == "0002"
+        assert context.get_current_revision() == "0003"
     engine.dispose()
 
 
 def test_a_database_from_before_migrations_is_adopted_and_upgraded(tmp_path):
     """Databases made by create_all (no alembic_version table) are stamped at the baseline, then
-    upgraded: their users survive and get must_change_password = false."""
+    upgraded to the newest schema; their users survive."""
     url = fresh_database(tmp_path)
     engine = create_engine(url)
     with engine.begin() as connection:
@@ -46,10 +46,9 @@ def test_a_database_from_before_migrations_is_adopted_and_upgraded(tmp_path):
     Database(url).create_schema()  # and starting again changes nothing
 
     with engine.connect() as connection:
-        assert "must_change_password" in {c["name"] for c in inspect(connection).get_columns("users")}
-        row = connection.execute(text("SELECT email, must_change_password FROM users")).one()
-        assert (row.email, bool(row.must_change_password)) == ("old@x.io", False)
-        assert connection.execute(text("SELECT version_num FROM alembic_version")).scalar() == "0002"
+        assert "must_change_password" not in {c["name"] for c in inspect(connection).get_columns("users")}
+        assert connection.execute(text("SELECT email FROM users")).scalar() == "old@x.io"
+        assert connection.execute(text("SELECT version_num FROM alembic_version")).scalar() == "0003"
     engine.dispose()
 
 

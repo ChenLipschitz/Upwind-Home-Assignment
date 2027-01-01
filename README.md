@@ -5,7 +5,7 @@
 | Part | Status | Where |
 |---|---|---|
 | **1. Gmail Add-on: Malicious Email Scorer** | Implemented, deployed, tested in Gmail. Detection combines rules, threat intel and **two open-source ML models** | [`part1-gmail-addon/`](part1-gmail-addon/README.md) · models & benchmark: [`MODELS.md`](part1-gmail-addon/MODELS.md) · design: [`docs/DESIGN.md`](docs/DESIGN.md) |
-| **2. Secure Development: Backend** | Implemented, tested (88 backend, 17 frontend unit, 17 end-to-end tests; mutation-checked; 74 live attack checks) | [`part2-penguwave/`](part2-penguwave/README.md) · **Task 1 threat thinking: [`THREAT_THINKING.md`](part2-penguwave/THREAT_THINKING.md)** |
+| **2. Secure Development: Backend** | Implemented, tested (80 backend, 15 frontend unit, 15 end-to-end tests; mutation-checked; 67 live attack checks) | [`part2-penguwave/`](part2-penguwave/README.md) · **Task 1 threat thinking: [`THREAT_THINKING.md`](part2-penguwave/THREAT_THINKING.md)** |
 
 ## Part 1 in one minute
 

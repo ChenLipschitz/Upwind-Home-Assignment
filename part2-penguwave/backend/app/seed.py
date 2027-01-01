@@ -25,7 +25,6 @@ class SeedUser(BaseModel):
     role: Role
     status: UserStatus
     password_hash: str = Field(pattern=r"^\$argon2id\$")
-    must_change_password: bool = False
 
 
 class Seeder:

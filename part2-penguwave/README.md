@@ -24,14 +24,11 @@ Three containers: nginx serving the built app, the FastAPI backend, and Postgres
 published, on `127.0.0.1:8080`.
 
 ```bash
-cd part2-penguwave && cp .env.example .env
+cd part2-penguwave && cp .env.example .env && docker compose up --build
 ```
 
-In `.env`, set `POSTGRES_PASSWORD` to any long random value. Then:
-
-```bash
-cd part2-penguwave && docker compose up --build
-```
+`.env.example` works as-is on your own machine: it has a local-only database password and turns on
+the demo users. Before running anywhere else, replace the password and remove the demo users.
 
 Open http://localhost:8080 and sign in with a [demo user](#demo-users). More on the containers:
 [DESIGN.md](DESIGN.md#docker-setup-details-and-the-full-test-runs).
@@ -81,7 +78,7 @@ cd part2-penguwave/frontend && npm test && npm run lint && npm run build
 cd part2-penguwave/frontend && npm run test:e2e
 ```
 
-That's 88 backend tests, 17 frontend unit tests, and 17 end-to-end tests in a real Chrome. The
+That's 80 backend tests, 15 frontend unit tests, and 15 end-to-end tests in a real Chrome. The
 backend suite also runs on Postgres, and a live attack script runs against a server
 ([DESIGN.md](DESIGN.md#docker-setup-details-and-the-full-test-runs)). Which test proves which
 threat: [DESIGN.md](DESIGN.md#threats-protections-and-tests).
@@ -105,11 +102,8 @@ Users sign in with their email and password. PenguWave keeps a **server-side ses
 4. **Across pages:** the browser re-sends the cookie on every request. The app calls `/api/auth/me`
    on load to find out who is signed in, and shows only the login form until that succeeds. An idle
    timer signs out an unattended screen at the server's limit.
-5. **Ending access:** logout, disabling or demoting a user, a password reset, or deleting the user
-   deletes the session rows, so access ends **on the next request, on every device**.
-6. **Passwords:** a user must replace any password an admin chose (new account or reset) before
-   doing anything else. Changing your own password needs the current one, and ends your other
-   sessions.
+5. **Ending access:** logout, disabling or demoting a user, or deleting the user deletes the session
+   rows, so access ends **on the next request, on every device**.
 
 **Why sessions and not a JWT:** the portal's main need is cutting access off immediately. A JWT
 stays valid until it expires, and whoever holds its signing key can mint an admin token. A
@@ -128,10 +122,10 @@ the user's convenience; calling the API directly gets the same answer. All rules
 
 | Endpoint | admin | analyst / viewer | logged out |
 |---|---|---|---|
-| `GET /api/auth/me`, `POST /api/auth/logout`, `POST /api/auth/password` (own password) | ✔ | ✔ | 401 |
+| `GET /api/auth/me`, `POST /api/auth/logout` | ✔ | ✔ | 401 |
 | `GET /api/events?q=&severity=&limit=&offset=` | all 50 | **only events with `userId` = their id** | 401 |
 | `GET /api/events/{id}` | any | their own; someone else's → **404** | 401 |
-| `GET/POST/PATCH/DELETE /api/users…`, `POST /api/users/{id}/password` (reset) | ✔ | **403** | 401 |
+| `GET/POST/PATCH/DELETE /api/users…` | ✔ | **403** | 401 |
 
 * **No access to other users' data:** the owner filter comes from the server, never from the
   client, and it's part of the event query itself. So search, paging and totals only ever cover
@@ -174,17 +168,3 @@ This is what I would do to run it for real:
   many failed logins or any new admin.
 * **Dependencies.** Keep the pinned versions, and run `pip-audit`, `npm audit` and Dependabot
   in CI.
-
-## Additional hardening (beyond the brief)
-
-On top of what the assignment asks for; most of it was added after a code review:
-
-* **Lockout protection:** OWASP device cookies, so strangers can't lock out a browser that has
-  signed in before.
-* **Password lifecycle:** self-service password change, admin reset, and a forced change after any
-  admin-chosen password.
-* **Schema migrations:** Alembic, applied on startup; older databases are adopted.
-* **Server-side search and paging** for events.
-* **Supply chain:** hash-pinned Python dependencies, and Docker base images pinned by digest.
-* **SQLite files** created owner-only (`0600`), so the password hashes aren't world-readable.
-* **Containers:** non-root, read-only filesystems, and a database on an internal network only.

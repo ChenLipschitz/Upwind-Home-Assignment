@@ -47,19 +47,6 @@ export async function createUser(page: Page, email: string, password: string, ro
   await expect(userRow(page, email)).toBeVisible()
 }
 
-/**
- * On the forced "Change password" screen (a new account, or after a reset): replaces the
- * admin-chosen password and waits until the app is usable.
- */
-export async function choosePassword(page: Page, current: string, next: string) {
-  await expect(page.getByRole('heading', { name: 'Change password' })).toBeVisible()
-  await page.getByLabel('Current password').fill(current)
-  await page.getByLabel(/^New password/).fill(next)
-  await page.getByLabel('Repeat the new password').fill(next)
-  await page.getByRole('button', { name: 'Change password' }).click()
-  await expect(page.getByRole('link', { name: 'Events' })).toBeVisible()
-}
-
 export const userRow = (page: Page, email: string) => page.locator('tbody tr', { hasText: email })
 
 /** The user switches back to this tab (fires the browser's visibilitychange). */

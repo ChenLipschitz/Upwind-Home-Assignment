@@ -192,7 +192,7 @@ def test_row_12_no_secrets_in_responses_even_when_the_database_fails(admin, app,
     tokens, stack traces or SQL details."""
     listed = admin.get("/api/users").text
     assert "argon2" not in listed and "token" not in listed
-    assert '"password"' not in listed and "password_hash" not in listed  # only must_change_password
+    assert "password" not in listed
 
     with app.state.container.database.session() as db:
         db.execute(text("CREATE TRIGGER fail_sessions BEFORE INSERT ON sessions BEGIN SELECT RAISE(ABORT, 'disk on fire'); END"))

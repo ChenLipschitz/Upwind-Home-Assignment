@@ -1,6 +1,6 @@
 # PenguWave in three containers. Only the frontend is published (http://localhost:8080);
 # the backend and the database are reachable on the internal network only.
-#   cp .env.example .env    # set POSTGRES_PASSWORD
+#   cp .env.example .env    # works as-is locally; replace the password anywhere else
 #   docker compose up --build
 name: penguwave
 

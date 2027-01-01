@@ -13,10 +13,9 @@ so an attacker can plant text that ends up on an analyst's screen.
 * **Password guessing** with common or leaked passwords (T1, T2): slow, salted password hashing,
   limits on login attempts, and the same error for every failed login, so nobody learns which
   accounts exist.
-* **Session theft or a session that outlives access** (T6, T7, T10): a random token in a cookie
-  that page scripts can't read (the starter kept it in `localStorage`). It's checked on the server,
-  so logout, disabling or demoting a user takes effect at once. Passwords an admin chose must be
-  replaced by the user.
+* **Session theft or a session that outlives access** (T6, T7): a random token in a cookie that
+  page scripts can't read (the starter kept it in `localStorage`). It's checked on the server, so
+  logout, disabling or demoting a user takes effect at once.
 * **Reading other people's data** by calling the API directly, for example another event's ID (T3,
   T4): every request is checked on the server, and non-admins only ever get their own events.
 * **Granting yourself more rights**, for example sending `"role": "admin"` (T5): only admins manage

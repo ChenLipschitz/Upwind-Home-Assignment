@@ -2,7 +2,6 @@ import { expect, test } from '@playwright/test'
 import {
   ADMIN,
   ANALYST,
-  choosePassword,
   EVENT_COUNTS,
   createUser,
   eventRows,
@@ -139,9 +138,6 @@ test.describe('user management', () => {
 
     const device = await newDevice(browser)
     await loginAs(device.page, user)
-    // The admin chose this password: nothing but the change form until the user picks their own.
-    expect((await device.page.request.get('/api/events')).status()).toBe(403)
-    await choosePassword(device.page, user.password, (user.password = 'e2e-analyst2-own-password'))
     await expect(eventRows(device.page)).toHaveCount(0) // a new analyst has no assigned events
 
     await userRow(page, user.email).getByRole('combobox').selectOption('viewer')
@@ -165,53 +161,6 @@ test.describe('user management', () => {
     await device.context.close()
   })
 
-  test('an admin resets a password: the user is signed out and must choose a new one', async ({ page, browser }) => {
-    await loginAs(page, ADMIN)
-    const user = { email: 'e2e-reset@penguwave.io', password: 'e2e-reset-first-pw' }
-    await createUser(page, user.email, user.password, 'analyst')
-    const device = await newDevice(browser)
-    await loginAs(device.page, user)
-    await choosePassword(device.page, user.password, 'e2e-reset-own-password')
-
-    await userRow(page, user.email).getByRole('button', { name: 'Reset password' }).click()
-    await page.getByLabel(/Temporary password/).fill('e2e-reset-temporary')
-    await page.getByRole('button', { name: 'Reset password' }).first().click()
-    await expect(page.getByRole('status')).toContainText(`Password reset for ${user.email}`)
-    await expect(userRow(page, user.email)).toContainText('must change password')
-
-    await returnToTab(device.page)
-    await expect(loginForm(device.page)).toBeVisible() // every session of theirs ended
-    await login(device.page, user.email, 'e2e-reset-own-password')
-    await expect(device.page.getByRole('alert')).toHaveText('Invalid email or password')
-    await loginAs(device.page, { ...user, password: 'e2e-reset-temporary' })
-    await choosePassword(device.page, 'e2e-reset-temporary', 'e2e-reset-second-own-pw')
-    await device.context.close()
-  })
-
-  test('a user changes their own password; their other devices are signed out', async ({ browser }) => {
-    const here = await newDevice(browser)
-    const there = await newDevice(browser)
-    await loginAs(here.page, ANALYST)
-    await loginAs(there.page, ANALYST)
-    await here.page.getByRole('link', { name: 'Change password' }).click()
-    await here.page.getByLabel('Current password').fill(ANALYST.password)
-    await here.page.getByLabel(/^New password/).fill('e2e-analyst-changed-pw')
-    await here.page.getByLabel('Repeat the new password').fill('e2e-analyst-changed-pw')
-    await here.page.getByRole('button', { name: 'Change password' }).click()
-    await expect(here.page.getByRole('status')).toHaveText('Password changed. Your other sessions were signed out.')
-    await returnToTab(there.page)
-    await expect(loginForm(there.page)).toBeVisible()
-
-    // Put the seeded password back for the tests that follow.
-    await here.page.getByLabel('Current password').fill('e2e-analyst-changed-pw')
-    await here.page.getByLabel(/^New password/).fill(ANALYST.password)
-    await here.page.getByLabel('Repeat the new password').fill(ANALYST.password)
-    await here.page.getByRole('button', { name: 'Change password' }).click()
-    await expect(here.page.getByRole('status')).toHaveText('Password changed. Your other sessions were signed out.')
-    await here.context.close()
-    await there.context.close()
-  })
-
   test('admin cannot change or delete their own account', async ({ page }) => {
     await loginAs(page, ADMIN)
     await page.goto('/users')
@@ -231,10 +180,8 @@ test.describe('user management', () => {
 
     const laptop = await newDevice(browser)
     const phone = await newDevice(browser)
-    await loginAs(laptop.page, second)
-    await choosePassword(laptop.page, second.password, (second.password = 'e2e-admin2-own-password'))
     for (const device of [laptop, phone]) {
-      if (device === phone) await loginAs(device.page, second)
+      await loginAs(device.page, second)
       await expect(device.page.getByRole('link', { name: 'Users' })).toBeVisible()
     }
 
@@ -325,8 +272,7 @@ test.describe('attacks', () => {
     expect(headers['x-content-type-options']).toBe('nosniff')
     expect(headers['content-security-policy']).toContain("default-src 'none'")
     const body = await users.text()
-    // The only password-related field is the must_change_password flag.
-    for (const secret of ['argon2', '"password"', 'password_hash', 'token']) expect(body).not.toContain(secret)
+    for (const secret of ['argon2', 'password', 'token']) expect(body).not.toContain(secret)
 
     const huge = await page.request.post('/api/auth/login', {
       data: { email: 'a@b.io', password: 'x'.repeat(100_000) },

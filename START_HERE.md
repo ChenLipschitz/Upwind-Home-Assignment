@@ -81,15 +81,10 @@ How the models were chosen and the results: [`part1-gmail-addon/MODELS.md`](part
 ### With Docker (three containers)
 
 ```bash
-cd part2-penguwave && cp .env.example .env
+cd part2-penguwave && cp .env.example .env && docker compose up --build
 ```
 
-In `part2-penguwave/.env`, set `POSTGRES_PASSWORD` to any long random value (for example from
-`openssl rand -base64 24`). Then:
-
-```bash
-cd part2-penguwave && docker compose up --build
-```
+No editing needed: `.env.example` has a local-only database password and turns on the demo users.
 
 Open http://localhost:8080 and sign in as `admin@penguwave.io` with the password
 `PenguWave-Admin-1`, or as `analyst@penguwave.io` with `PenguWave-Analyst-1`. These demo users
