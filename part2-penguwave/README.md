@@ -154,58 +154,26 @@ details, including races and what a disabled user still sees:
 
 ## How we would deploy this securely in production
 
-* **One origin behind TLS.** A reverse proxy or load balancer (nginx, ALB, Cloud Run + LB) serves the
-  built SPA (`npm run build`) and forwards `/api` to the backend. It terminates TLS 1.2+, redirects
-  HTTP to HTTPS and sets HSTS. Keep `PENGUWAVE_COOKIE_SECURE=true` (the default) and set
-  `PENGUWAVE_ALLOWED_ORIGINS` to the real origin only, as a JSON list:
-  `PENGUWAVE_ALLOWED_ORIGINS='["https://portal.example.com"]'`.
-* **CSP on the SPA:** the build already carries a strict CSP `<meta>` (`default-src 'self';
-  script-src 'self'; style-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'`; see
-  `vite.config.ts`). The proxy should also send it as a header, adding `frame-ancestors 'none'` (only
-  valid as a header), plus `nosniff` and `Referrer-Policy`. `npm run preview` does exactly that.
-  Verify after deploying that the `Secure` cookie is set and the CSP reports no violations.
-* **Containers:** the [Docker setup](#with-docker) is the starting point: non-root
-  images, read-only filesystems, only the web container published, the database on an internal
-  network. In production the images go to a registry and run on a managed platform (ECS, Cloud Run,
-  Kubernetes) behind a TLS load balancer.
-* **Database:** managed Postgres (`PENGUWAVE_DATABASE_URL=postgresql+psycopg://…`) on a private
-  network, encrypted at rest, with backups. Schema changes are **Alembic migrations**
-  (`backend/app/migrations/`); the app applies them on startup, and a database created before
-  migrations existed is stamped at the baseline (`0001`) and then upgraded. In production, run
-  `alembic upgrade head` as a release step with a DDL-capable user, so the app's own DB user can keep
-  only DML rights. (Locally, SQLite runs in WAL mode so reads never wait for a
-  write. The database file is created owner-only, `0600`, before the first connection, so the
-  `-wal`/`-shm` files SQLite creates next to it are `0600` too: they hold recent writes, hashes included.)
-* **Secrets:** come from a secret manager, such as GCP Secret Manager or AWS Secrets Manager, never
-  from files in the image. The demo seeder is off unless `PENGUWAVE_SEED_DEMO_USERS=true`: never set
-  it in production, because the demo passwords are public.
-  Create the first admin with a one-off command; it must change its password at first login. Rotate any secret that is ever exposed. The starter's
-  hard-coded demo passwords remain in this repo's git history (the import commit). They work nowhere
-  in this system, but rewrite history before publishing a real deployment's repo.
-* **Runtime:** a small non-root container image with a read-only filesystem, running several
-  workers behind the proxy. Start it with `python -m app`, not plain `uvicorn`: by default uvicorn
-  trusts `X-Forwarded-For` from localhost, which lets clients fake their IP. Set
-  `PENGUWAVE_FORWARDED_ALLOW_IPS` to the proxy's address only, and make the proxy append the real
-  client IP (nginx: `$proxy_add_x_forwarded_for`). Cap request bodies at the proxy too (the app
-  already refuses bodies over 16 KB).
-* **Availability:** alerts must stay reachable during an incident, which is when traffic spikes.
-  Share the login rate-limit counters through Redis so every instance enforces the same limits. Add
-  per-IP request throttling at the proxy, and a WAF and DDoS protection sized to the exposure. The app
-  already bounds request bodies, page sizes and concurrent argon2 work (4 at a time; 64 MiB each).
-* **Identity:** require MFA/2FA, **admins first**: a stolen password passes every password check.
-  Better, use SSO (OIDC/SAML) with the company's identity provider, which also makes offboarding a
-  single switch. Also check new passwords against breached-password lists (HIBP k-anonymity API).
-* **Audit logs and monitoring:** ship the `penguwave.audit` log to central storage (the SIEM),
-  where only the security team can read it and nobody can edit it. Alert on login failure spikes,
-  `authz.denied` bursts, and **any unexpected admin change** (`user.update … role=admin`, a new admin,
-  a disabled admin). Run dependency and container scanning in CI (`pip-audit`, `npm audit`,
-  Dependabot).
-* **Supply chain:** the backend image installs from `requirements.lock` with `pip install
-  --require-hashes` (every package, transitive ones included, pinned with its SHA-256), the frontend
-  build uses `npm ci` (integrity hashes in `package-lock.json`), and all base images
-  (`python:3.14-slim`, `node:22-alpine`, `nginx-unprivileged:1.27-alpine`, `postgres:17-alpine`) are
-  pinned **by digest**. Updates are deliberate: regenerate the lock (command in `backend/Dockerfile`)
-  or bump a digest, and let Dependabot/Renovate propose both.
+This is what I would do to run it for real:
+
+* **HTTPS only.** Put nginx (or a cloud load balancer) in front. It serves the built frontend,
+  forwards `/api` to the backend, and redirects HTTP to HTTPS. Keep
+  `PENGUWAVE_COOKIE_SECURE=true` and set `PENGUWAVE_ALLOWED_ORIGINS` to the real site only.
+* **MFA.** On production I would add MFA for all users, admins first. Even better is login
+  through the company SSO, so removing someone is done in one place.
+* **Secrets.** Keep passwords and keys in a secret manager (AWS/GCP), not in files or the image.
+  Never set `PENGUWAVE_SEED_DEMO_USERS=true` in production, the demo passwords are public.
+* **Database.** Use a managed Postgres on a private network, with encryption and backups.
+  Run the migrations (`alembic upgrade head`) as a separate release step.
+* **Containers.** Use the Docker images from this repo (non-root, read-only), pushed to a registry
+  and run on a managed platform. Start the backend with `python -m app` and set
+  `PENGUWAVE_FORWARDED_ALLOW_IPS` to the proxy address, so users can't fake their IP.
+* **Rate limiting.** Move the login rate limiter to Redis so all servers share it, and add
+  request limits at the proxy.
+* **Logs and alerts.** Send the audit log to a central place the team can't edit, and alert on
+  many failed logins or any new admin.
+* **Dependencies.** Keep the pinned versions, and run `pip-audit`, `npm audit` and Dependabot
+  in CI.
 
 ## Additional hardening (beyond the brief)
 
